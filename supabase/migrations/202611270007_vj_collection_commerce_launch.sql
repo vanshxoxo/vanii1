@@ -26,18 +26,21 @@ create index if not exists idx_return_requests_status on public.return_requests(
 alter table public.return_requests enable row level security;
 
 -- Customers can view their own return requests
+drop policy if exists "Customers can view their own returns" on public.return_requests;
 create policy "Customers can view their own returns"
   on public.return_requests
   for select
   using (auth.uid() = customer_id);
 
 -- Customers can insert return requests for their own orders
+drop policy if exists "Customers can submit return requests" on public.return_requests;
 create policy "Customers can submit return requests"
   on public.return_requests
   for insert
   with check (auth.uid() = customer_id);
 
 -- Staff with order management can view all returns
+drop policy if exists "Staff can view all returns" on public.return_requests;
 create policy "Staff can view all returns"
   on public.return_requests
   for select
@@ -50,6 +53,7 @@ create policy "Staff can view all returns"
   );
 
 -- Staff with order management can update returns
+drop policy if exists "Staff can update returns" on public.return_requests;
 create policy "Staff can update returns"
   on public.return_requests
   for update
@@ -87,17 +91,20 @@ create index if not exists idx_customer_notifications_order on public.customer_n
 
 alter table public.customer_notifications enable row level security;
 
+drop policy if exists "Customers can view their own notifications" on public.customer_notifications;
 create policy "Customers can view their own notifications"
   on public.customer_notifications
   for select
   using (auth.uid() = customer_id);
 
+drop policy if exists "Customers can update read status on own notifications" on public.customer_notifications;
 create policy "Customers can update read status on own notifications"
   on public.customer_notifications
   for update
   using (auth.uid() = customer_id)
   with check (auth.uid() = customer_id);
 
+drop policy if exists "Staff can view notifications" on public.customer_notifications;
 create policy "Staff can view notifications"
   on public.customer_notifications
   for select
@@ -125,12 +132,18 @@ as $$
 declare
   v_uid uuid;
   v_order record;
+  v_payment record;
   v_return_id uuid;
   v_existing uuid;
+  v_refund_amount numeric(12,2);
 begin
   v_uid := auth.uid();
   if v_uid is null then
     raise exception 'Authentication required.';
+  end if;
+
+  if nullif(trim(p_reason), '') is null then
+    raise exception 'Please provide a reason for your request.';
   end if;
 
   select id, customer_id, status, total, payment_method, placed_at
@@ -142,6 +155,21 @@ begin
     raise exception 'Order not found or does not belong to you.';
   end if;
 
+  if p_order_item_id is not null and not exists (
+    select 1 from public.order_items where id = p_order_item_id and order_id = p_order_id
+  ) then
+    raise exception 'Order item does not belong to this order.';
+  end if;
+
+  select id, status, amount
+  into v_payment
+  from public.payments
+  where order_id = p_order_id;
+
+  if v_payment.status = 'refunded' or v_order.status = 'refunded' then
+    raise exception 'This order has already been refunded.';
+  end if;
+
   if p_request_type = 'cancellation' then
     if v_order.status not in ('pending_payment', 'paid', 'processing') then
       raise exception 'Order #% cannot be cancelled as it is already %.', v_order.id, v_order.status;
@@ -149,6 +177,9 @@ begin
   elsif p_request_type in ('return', 'exchange') then
     if v_order.status <> 'delivered' then
       raise exception 'Returns and exchanges can only be requested after the order has been delivered.';
+    end if;
+    if v_payment.status is null or v_payment.status not in ('captured', 'collected') then
+      raise exception 'Returns and exchanges require a settled payment.';
     end if;
   else
     raise exception 'Invalid request type: %', p_request_type;
@@ -164,6 +195,12 @@ begin
   if v_existing is not null then
     return v_existing;
   end if;
+
+  v_refund_amount := case
+    when p_request_type = 'exchange' then 0
+    when v_payment.status in ('captured', 'collected') then coalesce(v_payment.amount, v_order.total)
+    else 0
+  end;
 
   insert into public.return_requests (
     order_id,
@@ -183,7 +220,7 @@ begin
     trim(p_reason),
     nullif(trim(p_customer_notes), ''),
     'requested',
-    v_order.total
+    v_refund_amount
   )
   returning id into v_return_id;
 
@@ -202,7 +239,7 @@ begin
     case when p_request_type = 'cancellation' then 'cancellation_requested' else 'return_requested' end,
     case when p_request_type = 'cancellation' then 'Cancellation Request Received' else 'Return Request Received' end,
     'Your ' || p_request_type || ' request for order #' || p_order_id || ' has been submitted and is under review.',
-    jsonb_build_object('return_id', v_return_id, 'reason', p_reason)
+    jsonb_build_object('return_id', v_return_id, 'reason', trim(p_reason))
   );
 
   return v_return_id;
@@ -228,6 +265,9 @@ declare
   v_uid uuid;
   v_is_staff boolean;
   v_req record;
+  v_order record;
+  v_payment record;
+  v_refunded_total numeric(12,2);
   v_new_status text;
 begin
   v_uid := auth.uid();
@@ -246,26 +286,74 @@ begin
 
   select * into v_req
   from public.return_requests
-  where id = p_return_id;
+  where id = p_return_id
+  for update;
 
   if not found then
     raise exception 'Return request not found.';
   end if;
 
+  if v_req.status in ('rejected', 'cancelled', 'completed') then
+    raise exception 'This request is already finalized (%) and cannot be modified.', v_req.status;
+  end if;
+
+  select id, status, payment_method into v_order
+  from public.orders
+  where id = v_req.order_id
+  for update;
+
+  select id, status, amount into v_payment
+  from public.payments
+  where order_id = v_req.order_id
+  for update;
+
   if p_action = 'approve' then
+    if v_req.status <> 'requested' then
+      raise exception 'Only pending requests can be approved.';
+    end if;
+
     v_new_status := 'approved';
     if v_req.request_type = 'cancellation' then
-      -- Auto-cancel the order
-      update public.orders set status = 'cancelled' where id = v_req.order_id;
-      v_new_status := 'completed';
+      -- Only auto-cancel unpaid orders (releases reserved inventory cleanly).
+      -- Captured/collected paid orders must be refunded via refund-payment first.
+      if v_order.status = 'pending_payment'
+         or (v_order.payment_method = 'cod' and v_order.status = 'processing' and coalesce(v_payment.status, 'pending') = 'pending_collection') then
+        update public.orders set status = 'cancelled' where id = v_req.order_id;
+        v_new_status := 'completed';
+      elsif v_payment.status = 'captured' then
+        v_new_status := 'refund_initiated';
+      end if;
     end if;
   elsif p_action = 'reject' then
+    if v_req.status not in ('requested', 'approved') then
+      raise exception 'Cannot reject a request in status %.', v_req.status;
+    end if;
     v_new_status := 'rejected';
   elsif p_action = 'schedule_pickup' then
+    if v_req.request_type = 'cancellation' or v_req.status <> 'approved' then
+      raise exception 'Return pickup can only be scheduled after a return or exchange is approved.';
+    end if;
     v_new_status := 'pickup_scheduled';
   elsif p_action = 'mark_received' then
+    if v_req.request_type = 'cancellation' or v_req.status not in ('approved', 'pickup_scheduled') then
+      raise exception 'Package receipt applies only to approved or pickup-scheduled returns/exchanges.';
+    end if;
     v_new_status := 'received';
   elsif p_action = 'complete' then
+    if v_req.status not in ('approved', 'pickup_scheduled', 'received', 'inspected', 'refund_initiated') then
+      raise exception 'Approve and inspect/refund the request before marking it complete.';
+    end if;
+
+    if v_req.request_type in ('return', 'cancellation') and v_payment.status = 'captured' then
+      select coalesce(sum(amount), 0) into v_refunded_total
+      from public.refunds
+      where payment_id = v_payment.id and status = 'processed';
+
+      if v_refunded_total < coalesce(v_req.refund_amount, 0) then
+        raise exception 'Process the Razorpay refund via the Refunds workflow before completing this %.', v_req.request_type;
+      end if;
+    end if;
+
     v_new_status := 'completed';
   else
     raise exception 'Unknown action: %', p_action;
@@ -295,6 +383,7 @@ begin
     'return_' || v_new_status,
     case
       when v_new_status = 'approved' then 'Request Approved'
+      when v_new_status = 'refund_initiated' then 'Cancellation Approved — Refund Pending'
       when v_new_status = 'rejected' then 'Request Rejected'
       when v_new_status = 'pickup_scheduled' then 'Return Pickup Scheduled'
       when v_new_status = 'received' then 'Return Package Received'
@@ -343,7 +432,7 @@ begin
     'refunds_count', count(distinct case when r.status = 'processed' then r.id end),
     'cod_orders_count', count(distinct case when o.payment_method = 'cod' then o.id end),
     'prepaid_orders_count', count(distinct case when o.payment_method = 'razorpay' then o.id end),
-    'cod_total', coalesce(sum(case when o.payment_method = 'cod' and o.status not in ('cancelled') then o.total else 0 end), 0),
+    'cod_total', coalesce(sum(case when o.payment_method = 'cod' and o.status not in ('cancelled', 'refunded') then o.total else 0 end), 0),
     'prepaid_total', coalesce(sum(case when o.payment_method = 'razorpay' and p.status = 'captured' then o.total else 0 end), 0)
   ) into v_result
   from public.orders o
