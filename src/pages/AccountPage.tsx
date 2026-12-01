@@ -378,7 +378,7 @@ export default function AccountPage() {
 
       setProfile((prev) => ({
         id: user.id,
-        email: user.email,
+        email: user.email ?? null,
         full_name: editName.trim(),
         phone: editPhone.trim() || null,
         created_at: prev?.created_at,
