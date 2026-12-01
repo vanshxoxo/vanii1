@@ -13,9 +13,9 @@ type RazorpayFailure = {
   error?: {
     code?: string;
     description?: string;
+    reason?: string;
     source?: string;
     step?: string;
-    reason?: string;
   };
 };
 type RazorpayOptions = {
@@ -362,12 +362,12 @@ export default function CheckoutPage() {
           try {
             if (verificationMode === 'supabase' && supabase) {
               const verification = await supabase.functions.invoke('verify-payment', { body: result });
-              if (verification.error || verification.data?.error) {
+              if (verification.error || verification.data?.error || !verification.data?.verified) {
                 throw new Error(
                   verification.data?.error ||
                     (await extractEdgeFunctionError(
                       verification.error,
-                      'Payment verification failed.'
+                      'Payment verification is still pending. Do not retry until your order status is checked.'
                     ))
                 );
               }
@@ -382,7 +382,7 @@ export default function CheckoutPage() {
             setError(
               verifyErr instanceof Error
                 ? verifyErr.message
-                : 'Payment verification failed.'
+                : 'We received the payment response but could not verify it yet. Your order remains pending. Please contact support before paying again.'
             );
           } finally {
             setBusy(false);
@@ -391,20 +391,19 @@ export default function CheckoutPage() {
         modal: {
           ondismiss: () => {
             setBusy(false);
-            setMessage('Payment was cancelled. Your order remains pending and can be retried anytime.');
+            setMessage('Payment was not completed. Your order remains pending. You can safely retry after checking your order status.');
           },
         },
       });
 
       checkout.on('payment.failed', (failure) => {
-        const failureMsg =
+        const reason =
           failure?.error?.description ||
           failure?.error?.reason ||
-          'Payment failed at the gateway. Please verify your payment details and retry.';
-        setError(failureMsg);
+          'The payment was declined or interrupted.';
+        setError(`Payment failed: ${reason} Your order has not been marked as paid. You can try again.`);
         setBusy(false);
       });
-
       checkout.open();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Checkout could not be completed.');
