@@ -9,6 +9,19 @@ import Breadcrumbs from '../components/ui';
 
 type PaymentMethod = 'razorpay' | 'cod';
 type RazorpayResult = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
+type RazorpayFailure = {
+  error?: {
+    code?: string;
+    description?: string;
+    reason?: string;
+    source?: string;
+    step?: string;
+  };
+};
+type RazorpayCheckoutInstance = {
+  open: () => void;
+  on: (event: 'payment.failed', handler: (response: RazorpayFailure) => void) => void;
+};
 type RazorpayOptions = {
   key: string;
   amount: number;
@@ -22,7 +35,7 @@ type RazorpayOptions = {
 };
 declare global {
   interface Window {
-    Razorpay?: new (options: RazorpayOptions) => { open: () => void };
+    Razorpay?: new (options: RazorpayOptions) => RazorpayCheckoutInstance;
   }
 }
 
@@ -212,22 +225,32 @@ export default function CheckoutPage() {
         description: `VJ Collection Order #${data.order_number}`,
         prefill: { email: userData.user?.email || undefined },
         handler: async (result) => {
-          const verification = await client.functions.invoke('verify-payment', { body: result });
-          if (verification.error || verification.data?.error) {
-            setError(verification.data?.error || verification.error?.message || 'Payment verification failed.');
+          try {
+            const verification = await client.functions.invoke('verify-payment', { body: result });
+            if (verification.error || verification.data?.error || !verification.data?.verified) {
+              setError(verification.data?.error || verification.error?.message || 'Payment verification is still pending. Do not retry until your order status is checked.');
+              setBusy(false);
+              return;
+            }
+            clearCart();
+            setMessage(`Payment confirmed for order #${data.order_number}. Thank you for choosing VJ Collection.`);
+          } catch {
+            setError('We received the payment response but could not verify it yet. Your order remains pending. Please contact support before paying again.');
+          } finally {
             setBusy(false);
-            return;
           }
-          clearCart();
-          setMessage(`Payment confirmed for order #${data.order_number}. Thank you for choosing VJ Collection.`);
-          setBusy(false);
         },
         modal: {
           ondismiss: () => {
             setBusy(false);
-            setMessage('Payment was not completed. Your order remains pending and can be resumed from this session.');
+            setMessage('Payment was not completed. Your order remains pending. You can safely retry after checking your order status.');
           },
         },
+      });
+      checkout.on('payment.failed', (response) => {
+        const reason = response.error?.description || response.error?.reason || 'The payment was declined or interrupted.';
+        setError(`Payment failed: ${reason} Your order has not been marked as paid. You can try again.`);
+        setBusy(false);
       });
       checkout.open();
     } catch (cause) {
