@@ -9,6 +9,15 @@ import Breadcrumbs from '../components/ui';
 
 type PaymentMethod = 'razorpay' | 'cod';
 type RazorpayResult = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
+type RazorpayFailure = {
+  error?: {
+    code?: string;
+    description?: string;
+    source?: string;
+    step?: string;
+    reason?: string;
+  };
+};
 type RazorpayOptions = {
   key: string;
   amount: number;
@@ -16,14 +25,76 @@ type RazorpayOptions = {
   name: string;
   order_id: string;
   description: string;
-  prefill?: { email?: string };
+  prefill?: { name?: string; email?: string; contact?: string };
   handler: (result: RazorpayResult) => void;
   modal: { ondismiss: () => void };
 };
+type RazorpayInstance = {
+  open: () => void;
+  on: (event: 'payment.failed', callback: (response: RazorpayFailure) => void) => void;
+};
 declare global {
   interface Window {
-    Razorpay?: new (options: RazorpayOptions) => { open: () => void };
+    Razorpay?: new (options: RazorpayOptions) => RazorpayInstance;
   }
+}
+
+async function createStandardOrder(amountPaise: number, receipt: string) {
+  const response = await fetch('/api/create-order', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      amount: amountPaise,
+      currency: 'INR',
+      receipt,
+    }),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.order_id) {
+    throw new Error(payload?.error || 'Could not create Razorpay payment order.');
+  }
+  return {
+    razorpay_order_id: String(payload.order_id),
+    amount: Number(payload.amount),
+    currency: String(payload.currency || 'INR'),
+    key_id: payload.key_id ? String(payload.key_id) : undefined,
+    order_number: payload.receipt ? String(payload.receipt) : undefined,
+  };
+}
+
+async function verifyStandardPayment(result: RazorpayResult) {
+  const response = await fetch('/api/verify-payment', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(result),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.verified) {
+    throw new Error(payload?.error || 'Payment signature verification failed.');
+  }
+  return payload as { verified: boolean; order_id: string; payment_id: string; status: string };
+}
+
+function isEdgeFunctionUnavailable(fnError: unknown): boolean {
+  if (!fnError || typeof fnError !== 'object') return false;
+  const err = fnError as { name?: string; context?: { status?: number } };
+  return err.name === 'FunctionsFetchError' || err.context?.status === 404;
+}
+
+async function extractEdgeFunctionError(fnError: unknown, fallback: string): Promise<string> {
+  if (!fnError || typeof fnError !== 'object') return fallback;
+  const err = fnError as { message?: string; context?: Response };
+  if (err.context && typeof err.context.json === 'function') {
+    try {
+      const cloned = typeof err.context.clone === 'function' ? err.context.clone() : err.context;
+      const body = (await cloned.json()) as { error?: string; message?: string } | null;
+      if (body?.error) return body.error;
+      if (body?.message) return body.message;
+    } catch {
+      // Ignore unparseable body and fall back to message
+    }
+  }
+  return err.message || fallback;
 }
 
 const blankAddress = {
@@ -63,6 +134,8 @@ export default function CheckoutPage() {
   const [method, setMethod] = useState<PaymentMethod>('razorpay');
   const [codEnabled, setCodEnabled] = useState(false);
   const [codFee, setCodFee] = useState(0);
+  const [freeShippingThreshold, setFreeShippingThreshold] = useState(1490);
+  const [standardShippingFee, setStandardShippingFee] = useState(99);
   const [userEmail, setUserEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -125,119 +198,219 @@ export default function CheckoutPage() {
       supabase
         .from('store_settings')
         .select('setting_key,setting_value')
-        .in('setting_key', ['cod_enabled', 'cod_surcharge'])
+        .in('setting_key', ['cod_enabled', 'cod_surcharge', 'free_shipping_threshold', 'standard_shipping_fee'])
         .then(({ data }) => {
           const values = Object.fromEntries((data || []).map((row: any) => [row.setting_key, row.setting_value]));
           setCodEnabled(values.cod_enabled === true);
           setCodFee(Number(values.cod_surcharge || 0));
+          if (values.free_shipping_threshold !== undefined) {
+            setFreeShippingThreshold(Number(values.free_shipping_threshold));
+          }
+          if (values.standard_shipping_fee !== undefined) {
+            setStandardShippingFee(Number(values.standard_shipping_fee));
+          }
         }),
     ]);
   }, [cart.length]);
+
+  const shippingFee = cartTotal >= freeShippingThreshold ? 0 : standardShippingFee;
+  const orderFinalTotal = cartTotal + shippingFee + (method === 'cod' ? codFee : 0);
+
+  async function persistAddressIfNeeded() {
+    if (!supabase || !saveAddress || !userEmail) return;
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData.user) return;
+    const matching = savedAddresses.find(
+      (saved) =>
+        saved.recipient_name === address.recipient_name &&
+        saved.phone === address.phone &&
+        saved.address_line_1 === address.address_line_1 &&
+        saved.address_line_2 === address.address_line_2 &&
+        saved.city === address.city &&
+        saved.state === address.state &&
+        saved.postal_code === address.postal_code &&
+        saved.country_code === address.country_code
+    );
+    if (matching) return;
+    const { data: saved } = await supabase
+      .from('customer_addresses')
+      .insert({ ...address, customer_id: authData.user.id, label: 'Home' })
+      .select('id,label,recipient_name,phone,address_line_1,address_line_2,city,state,postal_code,country_code,is_default')
+      .single();
+    if (saved) {
+      setSavedAddresses((current) => [saved as SavedAddress, ...current]);
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
     setMessage('');
-    if (!supabase) {
-      setError('Supabase has not been configured.');
+
+    const amountPaise = Math.round(orderFinalTotal * 100);
+
+    if (method === 'cod') {
+      if (!supabase) {
+        setError('Cash on Delivery requires Supabase order backend configuration.');
+        return;
+      }
+      if (!userEmail) {
+        setError('Sign in or create an account before placing a Cash on Delivery order.');
+        return;
+      }
+      if (cart.some((item) => !item.variantId)) {
+        setError('One or more items need to be selected from the connected catalog again before checkout.');
+        return;
+      }
+    } else if (amountPaise < 100) {
+      setError('Minimum online payment amount is ₹1.00 (100 paise).');
       return;
     }
-    const client = supabase;
-    if (!userEmail) {
-      setError('Sign in or create an account before checkout.');
-      return;
-    }
-    if (cart.some((item) => !item.variantId)) {
-      setError('One or more items need to be selected from the connected catalog again before checkout.');
-      return;
-    }
+
     setBusy(true);
     try {
-      const { data: checkoutKey, error: keyError } = await client.rpc('get_checkout_idempotency_key');
-      if (keyError || typeof checkoutKey !== 'string') {
-        throw new Error(keyError?.message || 'A database checkout session could not be created.');
-      }
-      const { data, error: checkoutError } = await client.functions.invoke('checkout', {
-        body: { method, address, idempotency_key: checkoutKey },
-      });
-      if (checkoutError) throw new Error(checkoutError.message);
-      if (data?.error) throw new Error(data.error);
+      let verificationMode: 'supabase' | 'api' = 'api';
+      let orderPayload: {
+        razorpay_order_id: string;
+        amount: number;
+        currency: string;
+        key_id?: string;
+        order_number?: string;
+      } | null = null;
 
-      if (saveAddress) {
-        const { data: authData } = await client.auth.getUser();
-        if (authData.user) {
-          const matching = savedAddresses.find(
-            (saved) =>
-              saved.recipient_name === address.recipient_name &&
-              saved.phone === address.phone &&
-              saved.address_line_1 === address.address_line_1 &&
-              saved.address_line_2 === address.address_line_2 &&
-              saved.city === address.city &&
-              saved.state === address.state &&
-              saved.postal_code === address.postal_code &&
-              saved.country_code === address.country_code
-          );
-          if (!matching) {
-            const { data: saved, error: saveError } = await client
-              .from('customer_addresses')
-              .insert({ ...address, customer_id: authData.user.id, label: 'Home' })
-              .select('id,label,recipient_name,phone,address_line_1,address_line_2,city,state,postal_code,country_code,is_default')
-              .single();
-            if (saveError) {
-              setMessage('Order started. Address could not be saved for future checkouts.');
-            } else if (saved) {
-              setSavedAddresses((current) => [saved as SavedAddress, ...current]);
-            }
+      const canUseSupabaseCheckout = Boolean(supabase && userEmail && !cart.some((item) => !item.variantId));
+
+      if (canUseSupabaseCheckout && supabase) {
+        const client = supabase;
+        const { data: checkoutKey, error: keyError } = await client.rpc('get_checkout_idempotency_key');
+        if (method === 'cod') {
+          if (keyError || typeof checkoutKey !== 'string') {
+            throw new Error(keyError?.message || 'A database checkout session could not be created.');
+          }
+          const { data, error: checkoutError } = await client.functions.invoke('checkout', {
+            body: { method, address, idempotency_key: checkoutKey },
+          });
+          if (checkoutError) {
+            throw new Error(await extractEdgeFunctionError(checkoutError, 'COD checkout failed.'));
+          }
+          if (data?.error) throw new Error(data.error);
+
+          await persistAddressIfNeeded();
+
+          clearCart();
+          setMessage(`Order #${data.order_number} placed successfully. Payment is due upon delivery.`);
+          setBusy(false);
+          return;
+        }
+
+        if (!keyError && typeof checkoutKey === 'string') {
+          const { data, error: checkoutError } = await client.functions.invoke('checkout', {
+            body: { method, address, idempotency_key: checkoutKey },
+          });
+
+          if (!checkoutError && data?.razorpay_order_id) {
+            verificationMode = 'supabase';
+            orderPayload = {
+              razorpay_order_id: data.razorpay_order_id,
+              amount: data.amount,
+              currency: data.currency,
+              key_id: data.key_id,
+              order_number: data.order_number,
+            };
+          } else if (!checkoutError && data?.error) {
+            throw new Error(data.error);
+          } else if (checkoutError && !isEdgeFunctionUnavailable(checkoutError)) {
+            throw new Error(
+              await extractEdgeFunctionError(checkoutError, 'Checkout could not be initiated.')
+            );
           }
         }
       }
 
-      if (method === 'cod') {
-        clearCart();
-        setMessage(`Order #${data.order_number} placed successfully. Payment is due upon delivery.`);
-        return;
+      if (!orderPayload) {
+        verificationMode = 'api';
+        orderPayload = await createStandardOrder(amountPaise, `vj_${Date.now()}`);
       }
+
+      await persistAddressIfNeeded();
 
       if (!(await loadRazorpayScript()) || !window.Razorpay) {
-        throw new Error('Razorpay Checkout could not be loaded. Your order is pending; retry shortly.');
+        throw new Error('Razorpay Checkout could not be loaded. Retry shortly.');
       }
 
-      const { data: userData } = await client.auth.getUser();
+      const publicKey =
+        orderPayload.key_id ||
+        ((import.meta.env.VITE_RAZORPAY_KEY_ID as string | undefined)?.trim() || '');
+      if (!publicKey) {
+        throw new Error('Razorpay public key (VITE_RAZORPAY_KEY_ID) is not configured.');
+      }
+
+      const orderLabel = orderPayload.order_number || orderPayload.razorpay_order_id;
       const checkout = new window.Razorpay({
-        key: data.key_id,
-        amount: data.amount,
-        currency: data.currency,
+        key: publicKey,
+        amount: orderPayload.amount,
+        currency: orderPayload.currency,
         name: 'VJ Collection',
-        order_id: data.razorpay_order_id,
-        description: `VJ Collection Order #${data.order_number}`,
-        prefill: { email: userData.user?.email || undefined },
+        order_id: orderPayload.razorpay_order_id,
+        description: `VJ Collection Order #${orderLabel}`,
+        prefill: {
+          name: address.recipient_name || undefined,
+          email: userEmail || undefined,
+          contact: address.phone || undefined,
+        },
         handler: async (result) => {
-          const verification = await client.functions.invoke('verify-payment', { body: result });
-          if (verification.error || verification.data?.error) {
-            setError(verification.data?.error || verification.error?.message || 'Payment verification failed.');
+          try {
+            if (verificationMode === 'supabase' && supabase) {
+              const verification = await supabase.functions.invoke('verify-payment', { body: result });
+              if (verification.error || verification.data?.error) {
+                throw new Error(
+                  verification.data?.error ||
+                    (await extractEdgeFunctionError(
+                      verification.error,
+                      'Payment verification failed.'
+                    ))
+                );
+              }
+            } else {
+              await verifyStandardPayment(result);
+            }
+            clearCart();
+            setMessage(
+              `Payment confirmed for order #${orderLabel} (Payment ID: ${result.razorpay_payment_id}). Thank you for choosing VJ Collection.`
+            );
+          } catch (verifyErr) {
+            setError(
+              verifyErr instanceof Error
+                ? verifyErr.message
+                : 'Payment verification failed.'
+            );
+          } finally {
             setBusy(false);
-            return;
           }
-          clearCart();
-          setMessage(`Payment confirmed for order #${data.order_number}. Thank you for choosing VJ Collection.`);
-          setBusy(false);
         },
         modal: {
           ondismiss: () => {
             setBusy(false);
-            setMessage('Payment was not completed. Your order remains pending and can be resumed from this session.');
+            setMessage('Payment was cancelled. Your order remains pending and can be retried anytime.');
           },
         },
       });
+
+      checkout.on('payment.failed', (failure) => {
+        const failureMsg =
+          failure?.error?.description ||
+          failure?.error?.reason ||
+          'Payment failed at the gateway. Please verify your payment details and retry.';
+        setError(failureMsg);
+        setBusy(false);
+      });
+
       checkout.open();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Checkout could not be completed.');
       setBusy(false);
     }
   }
-
-  const shippingFee = cartTotal >= 1999 ? 0 : 150;
-  const orderFinalTotal = cartTotal + shippingFee + (method === 'cod' ? codFee : 0);
 
   if (cart.length === 0 && !message) {
     return (
@@ -280,11 +453,11 @@ export default function CheckoutPage() {
         </div>
       )}
 
-      {cart.length > 0 && !userEmail && (
+      {cart.length > 0 && Boolean(supabase) && !userEmail && (
         <div className="mt-6 rounded-2xl bg-white border border-charcoal/15 p-5 text-sm text-charcoal flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
           <div>
-            <p className="font-medium">Sign in to complete your purchase</p>
-            <p className="text-xs text-charcoal-soft">Sign in or register to track this order and store your addresses.</p>
+            <p className="font-medium">Sign in to track your order</p>
+            <p className="text-xs text-charcoal-soft">Sign in or register to store addresses and save orders to your account.</p>
           </div>
           <Link to="/account">
             <Button variant="primary" size="sm">Sign In or Register</Button>
@@ -601,7 +774,7 @@ export default function CheckoutPage() {
                 type="submit"
                 size="lg"
                 className="w-full py-4 text-xs font-semibold uppercase tracking-wider rounded-2xl"
-                disabled={busy || !userEmail}
+                disabled={busy || (method === 'cod' && (!supabase || !userEmail))}
               >
                 {busy
                   ? 'Initiating Secure Gateway…'

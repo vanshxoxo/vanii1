@@ -396,3 +396,70 @@ end;
 $$;
 
 grant execute on function public.admin_get_delivery_summary to authenticated;
+
+-- 6. Ensure webhook payment confirmation also commits stock_reservations atomically
+create or replace function public.confirm_payment_from_webhook(
+  p_order uuid,
+  p_provider text,
+  p_payment_id text,
+  p_payload jsonb default '{}'
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if current_setting('request.jwt.claim.role', true) <> 'service_role' then
+    raise exception 'Trusted payment webhook only';
+  end if;
+
+  if exists(
+    select 1 from public.payments
+    where order_id = p_order
+      and status = 'captured'
+      and provider_payment_id = p_payment_id
+  ) then
+    return;
+  end if;
+
+  if not exists(
+    select 1 from public.orders
+    where id = p_order and status = 'pending_payment'
+  ) then
+    raise exception 'Order is no longer awaiting payment';
+  end if;
+
+  update public.payments
+  set
+    provider = p_provider,
+    provider_payment_id = p_payment_id,
+    status = 'captured',
+    verified_at = now(),
+    provider_payload = p_payload
+  where order_id = p_order
+    and status in ('pending', 'authorized', 'failed')
+    and (provider_order_id is null or provider_order_id = p_payload->>'order_id');
+
+  if not found then
+    raise exception 'Pending payment not found';
+  end if;
+
+  update public.orders
+  set status = 'paid'
+  where id = p_order and status = 'pending_payment';
+
+  update public.inventory i
+  set
+    quantity_on_hand = i.quantity_on_hand - oi.quantity,
+    quantity_reserved = greatest(0, i.quantity_reserved - oi.quantity)
+  from public.order_items oi
+  where oi.order_id = p_order and oi.variant_id = i.variant_id;
+
+  update public.stock_reservations
+  set status = 'committed', updated_at = now()
+  where order_id = p_order and status = 'reserved';
+end $$;
+
+revoke all on function public.confirm_payment_from_webhook(uuid, text, text, jsonb) from public, anon, authenticated;
+grant execute on function public.confirm_payment_from_webhook(uuid, text, text, jsonb) to service_role;

@@ -63,7 +63,7 @@ Deno.serve(async (request) => {
   const service = createClient(url, serviceKey, { auth: { persistSession: false } });
   const { data: payment, error } = await service
     .from("payments")
-    .select("order_id,amount,currency,provider_order_id,orders!inner(id,customer_id,order_number,status)")
+    .select("order_id,amount,currency,status,provider_order_id,provider_payment_id,orders!inner(id,customer_id,order_number,status)")
     .eq("provider_order_id", body.razorpay_order_id)
     .single();
 
@@ -83,6 +83,27 @@ Deno.serve(async (request) => {
   );
   if (!isValidSignature) {
     return reply({ error: "Razorpay payment signature verification failed." }, 400);
+  }
+
+  const orderDetails = payment.orders as any;
+
+  // Idempotency: if already captured (e.g. via webhook or prior verification), do not re-process or duplicate notifications.
+  if (
+    payment.status === "captured" &&
+    payment.provider_payment_id === body.razorpay_payment_id &&
+    orderDetails.status !== "pending_payment"
+  ) {
+    return reply({
+      verified: true,
+      already_verified: true,
+      order_id: payment.order_id,
+      order_number: orderDetails.order_number,
+      status: orderDetails.status,
+    });
+  }
+
+  if (payment.status === "refunded" || ["cancelled", "refunded"].includes(orderDetails.status)) {
+    return reply({ error: "Order is no longer awaiting payment." }, 409);
   }
 
   // 2. Double-check remote Razorpay payment status
@@ -139,21 +160,24 @@ Deno.serve(async (request) => {
     );
   }
 
-  // 4. Send customer notification
-  const orderDetails = payment.orders as any;
-  await service.from("customer_notifications").insert({
-    customer_id: user.id,
-    order_id: payment.order_id,
-    event_type: "payment_confirmed",
-    title: "Payment Confirmed",
-    message: `Payment of ₹${Number(payment.amount).toLocaleString('en-IN')} confirmed for order #${orderDetails.order_number}. We are preparing your order for dispatch.`,
-    metadata: {
-      order_number: orderDetails.order_number,
-      payment_id: body.razorpay_payment_id,
-      amount: payment.amount,
-      method: remotePayment.method,
-    }
-  }).catch(() => null);
+  // 4. Send customer notification (once; ignored if notification table is unavailable)
+  try {
+    await service.from("customer_notifications").insert({
+      customer_id: user.id,
+      order_id: payment.order_id,
+      event_type: "payment_confirmed",
+      title: "Payment Confirmed",
+      message: `Payment of ₹${Number(payment.amount).toLocaleString('en-IN')} confirmed for order #${orderDetails.order_number}. We are preparing your order for dispatch.`,
+      metadata: {
+        order_number: orderDetails.order_number,
+        payment_id: body.razorpay_payment_id,
+        amount: payment.amount,
+        method: remotePayment.method,
+      }
+    });
+  } catch {
+    // Non-blocking notification insert
+  }
 
   return reply({
     verified: true,

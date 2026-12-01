@@ -72,15 +72,19 @@ Deno.serve(async (request) => {
       return reply({ error: "Order was created but confirmation details could not be loaded." }, 500);
     }
 
-    // Insert order placement notification
-    await service.from("customer_notifications").insert({
-      customer_id: user.id,
-      order_id: order.id,
-      event_type: "order_placed",
-      title: "Order Placed Successfully",
-      message: `Your COD order #${order.order_number} for ₹${Number(order.total).toLocaleString('en-IN')} has been placed. Payment is due on delivery.`,
-      metadata: { order_number: order.order_number, payment_method: "cod", total: order.total }
-    }).catch(() => null);
+    // Insert order placement notification (non-blocking)
+    try {
+      await service.from("customer_notifications").insert({
+        customer_id: user.id,
+        order_id: order.id,
+        event_type: "order_placed",
+        title: "Order Placed Successfully",
+        message: `Your COD order #${order.order_number} for ₹${Number(order.total).toLocaleString('en-IN')} has been placed. Payment is due on delivery.`,
+        metadata: { order_number: order.order_number, payment_method: "cod", total: order.total }
+      });
+    } catch {
+      // Non-blocking notification insert
+    }
 
     return reply({
       order_id: order.id,
@@ -107,7 +111,8 @@ Deno.serve(async (request) => {
   if (mode === "live") {
     if (
       !keyId.startsWith("rzp_live_") ||
-      Deno.env.get("PAYMENTS_LIVE_ENABLED") !== "true"
+      Deno.env.get("PAYMENTS_LIVE_ENABLED") !== "true" ||
+      Deno.env.get("PAYMENTS_LIVE_WEBHOOK_VERIFIED") !== "true"
     ) {
       return reply(
         { error: "Live payments are locked until production credentials and webhook are verified." },
@@ -121,6 +126,8 @@ Deno.serve(async (request) => {
         503
       );
     }
+  } else {
+    return reply({ error: "Unsupported payment gateway mode configuration." }, 503);
   }
 
   // Create or retrieve existing order for this idempotency key
@@ -176,6 +183,9 @@ Deno.serve(async (request) => {
       }
     } else {
       const amountPaise = Math.round(Number(order.total) * 100);
+      if (!Number.isFinite(amountPaise) || amountPaise < 100) {
+        return reply({ error: "Order amount must be at least 100 paise (INR 1.00)." }, 400);
+      }
       let providerResponse: Response;
       try {
         providerResponse = await fetch("https://api.razorpay.com/v1/orders", {
@@ -224,7 +234,7 @@ Deno.serve(async (request) => {
             error: `Razorpay could not create the payment order (${providerResponse.status}).`,
             detail: failed.slice(0, 300),
           },
-          502
+          providerResponse.status === 401 ? 401 : 502
         );
       }
 
