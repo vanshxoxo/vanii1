@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, extractEdgeFunctionError } from '../lib/supabase';
 import AdminContentPage from './AdminContentPage';
 import { formatINR } from '../data';
 import AdminLayout from '../components/admin/AdminLayout';
@@ -229,7 +229,7 @@ export default function AdminPage() {
         supabase
           .from('orders')
           .select(
-            'id,order_number,status,total,currency,payment_method,placed_at,order_items(product_name_snapshot,size_snapshot,colour_snapshot,quantity),payments(status,provider,refunds(status,amount)),shipments(status,awb_code,courier_name,tracking_url)'
+            'id,order_number,status,subtotal,shipping_total,cod_fee,total,currency,payment_method,placed_at,customer_email_snapshot,shipping_address_snapshot,shipping_addresses(recipient_name,phone,address_line_1,address_line_2,city,state,postal_code),order_items(product_name_snapshot,sku_snapshot,size_snapshot,colour_snapshot,quantity,unit_price,line_total),payments(id,status,provider,provider_payment_id,amount,verified_at,refunds(id,provider_refund_id,amount,status,reason,created_at)),shipments(id,provider,provider_order_id,shipment_id,status,awb_code,courier_name,tracking_url,raw_status,provider_payload,created_at,updated_at)'
           )
           .order('placed_at', { ascending: false })
           .limit(100),
@@ -254,6 +254,11 @@ export default function AdminPage() {
         setSettings(
           Object.fromEntries(s.data.map((row: any) => [row.setting_key, row.setting_value]))
         );
+      const firstErr =
+        p.error || c.error || o.error || customerRows.error || s.error || summary.error;
+      if (firstErr) {
+        fail(firstErr.message);
+      }
     } finally {
       setIsRefreshing(false);
     }
@@ -1193,7 +1198,7 @@ export default function AdminPage() {
       body: { order_id: orderId, action },
     });
     if (shippingError) {
-      fail(shippingError.message);
+      fail(await extractEdgeFunctionError(shippingError, shippingError.message));
       return;
     }
     if (data?.error) {
@@ -1202,7 +1207,7 @@ export default function AdminPage() {
     }
     report(
       action === 'create'
-        ? 'Shiprocket shipment created.'
+        ? `Shiprocket shipment created.${data?.awb_code ? ` AWB: ${data.awb_code}` : ''}`
         : `Tracking updated: ${data.raw_status || data.status}.`
     );
     await loadAdminData();
@@ -1220,7 +1225,10 @@ export default function AdminPage() {
       },
     });
     if (refundError || data?.error) {
-      fail(refundError?.message || data.error);
+      fail(
+        data?.error ||
+          (await extractEdgeFunctionError(refundError, refundError?.message || 'Refund request failed.'))
+      );
       return;
     }
     report(`Refund ${data.status || 'submitted'}; the order will update after Razorpay confirms it.`);
@@ -1443,7 +1451,7 @@ export default function AdminPage() {
                   : order.status === 'processing'
                   ? ['processing', 'shipped']
                   : order.status === 'shipped'
-                  ? ['shipped', ...(paymentStatus === 'captured' ? ['delivered'] : [])]
+                  ? ['shipped', ...(paymentStatus === 'captured' || paymentStatus === 'collected' ? ['delivered'] : [])]
                   : [order.status];
               const shipment = order.shipments?.[0];
 
@@ -1513,7 +1521,7 @@ export default function AdminPage() {
                         </button>
                       )}
 
-                    {!shipment && ['paid', 'processing'].includes(order.status) && (
+                    {(!shipment || shipment.status === 'cancelled') && ['paid', 'processing'].includes(order.status) && (
                       <button
                         onClick={() => void runShipmentAction(order.id, 'create')}
                         className="px-3 py-1.5 rounded-xl bg-ink text-white text-xs font-semibold hover:bg-ink-soft transition"
@@ -1606,7 +1614,13 @@ export default function AdminPage() {
 
       {/* DELIVERY STUDIO: DASHBOARD, SHIPMENTS & TRACKING */}
       {(tab === 'shipping-dashboard' || tab === 'shipments' || tab === 'tracking') && (
-        <DeliveryManagementView orders={orders} onRefresh={loadAdminData} />
+        <DeliveryManagementView
+          orders={orders}
+          onRefresh={loadAdminData}
+          initialTab={
+            tab === 'shipments' ? 'shipments' : tab === 'tracking' ? 'tracking' : 'dashboard'
+          }
+        />
       )}
 
       {/* RETURNS & RTO */}
@@ -1614,7 +1628,19 @@ export default function AdminPage() {
 
       {/* FINANCE STUDIO: PAYMENTS, REFUNDS, TRANSACTIONS & SALES REPORTS */}
       {(tab === 'payments' || tab === 'refunds' || tab === 'transactions' || tab === 'sales-reports') && (
-        <FinanceStudioView orders={orders} onRefresh={loadAdminData} />
+        <FinanceStudioView
+          orders={orders}
+          onRefresh={loadAdminData}
+          initialTab={
+            tab === 'refunds'
+              ? 'refunds'
+              : tab === 'transactions'
+              ? 'transactions'
+              : tab === 'sales-reports'
+              ? 'reports'
+              : 'payments'
+          }
+        />
       )}
 
       {/* 9. CATEGORIES */}

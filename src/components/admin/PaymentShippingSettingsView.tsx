@@ -23,19 +23,40 @@ export default function PaymentShippingSettingsView({
 }: PaymentShippingSettingsViewProps) {
   const [activeTab, setActiveTab] = useState<'payment' | 'shipping'>(initialTab);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(
-    settings?.free_shipping_threshold ? String(settings.free_shipping_threshold) : '1999'
+    settings?.free_shipping_threshold !== undefined ? String(settings.free_shipping_threshold) : '1490'
   );
   const [standardDeliveryFee, setStandardDeliveryFee] = useState(
-    settings?.standard_delivery_fee ? String(settings.standard_delivery_fee) : '150'
+    settings?.standard_shipping_fee !== undefined ? String(settings.standard_shipping_fee) : '99'
   );
   const [codFee, setCodFee] = useState(
-    settings?.cod_fee ? String(settings.cod_fee) : '60'
+    settings?.cod_surcharge !== undefined ? String(settings.cod_surcharge) : '0'
   );
   const [pickupLocation, setPickupLocation] = useState(
-    settings?.shiprocket_pickup_location || 'Primary'
+    settings?.shiprocket_pickup_location || 'Home'
   );
+  const [pickupCheckResult, setPickupCheckResult] = useState<any>(null);
+  const [isVerifyingPickup, setIsVerifyingPickup] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  React.useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  React.useEffect(() => {
+    if (settings?.free_shipping_threshold !== undefined) {
+      setFreeShippingThreshold(String(settings.free_shipping_threshold));
+    }
+    if (settings?.standard_shipping_fee !== undefined) {
+      setStandardDeliveryFee(String(settings.standard_shipping_fee));
+    }
+    if (settings?.cod_surcharge !== undefined) {
+      setCodFee(String(settings.cod_surcharge));
+    }
+    if (settings?.shiprocket_pickup_location) {
+      setPickupLocation(String(settings.shiprocket_pickup_location));
+    }
+  }, [settings]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,14 +64,36 @@ export default function PaymentShippingSettingsView({
     setIsSaving(true);
     setFeedback(null);
     try {
-      const { error } = await supabase.from('store_settings').upsert({
-        id: settings?.id || 1,
-        free_shipping_threshold: Number(freeShippingThreshold) || 1999,
-        standard_delivery_fee: Number(standardDeliveryFee) || 150,
-        cod_fee: Number(codFee) || 60,
-        shiprocket_pickup_location: pickupLocation || 'Primary',
-        updated_at: new Date().toISOString(),
-      });
+      const now = new Date().toISOString();
+      const rows = [
+        {
+          setting_key: 'free_shipping_threshold',
+          setting_value: Math.max(0, Number(freeShippingThreshold) || 0),
+          is_public: true,
+          updated_at: now,
+        },
+        {
+          setting_key: 'standard_shipping_fee',
+          setting_value: Math.max(0, Number(standardDeliveryFee) || 0),
+          is_public: true,
+          updated_at: now,
+        },
+        {
+          setting_key: 'cod_surcharge',
+          setting_value: Math.max(0, Number(codFee) || 0),
+          is_public: true,
+          updated_at: now,
+        },
+        {
+          setting_key: 'shiprocket_pickup_location',
+          setting_value: pickupLocation.trim() || 'Home',
+          is_public: false,
+          updated_at: now,
+        },
+      ];
+      const { error } = await supabase
+        .from('store_settings')
+        .upsert(rows, { onConflict: 'setting_key' });
       if (error) throw error;
       setFeedback({ message: 'Store checkout and delivery settings saved successfully.', type: 'success' });
       await onRefresh();
@@ -58,6 +101,34 @@ export default function PaymentShippingSettingsView({
       setFeedback({ message: err.message, type: 'error' });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleVerifyPickup = async () => {
+    if (!supabase) return;
+    setIsVerifyingPickup(true);
+    setFeedback(null);
+    try {
+      const { data, error } = await supabase.functions.invoke('shiprocket', {
+        body: { action: 'verify_pickup' },
+      });
+      if (error || data?.error) {
+        throw new Error(data?.error || error?.message || 'Pickup verification failed.');
+      }
+      setPickupCheckResult(data);
+      if (data?.primary_pickup?.pickup_location && !settings?.shiprocket_pickup_location) {
+        setPickupLocation(String(data.primary_pickup.pickup_location));
+      }
+      setFeedback({
+        message: data?.matches_registered
+          ? `Verified Shiprocket primary pickup location "${data.configured_pickup_location}" (PIN ${data.primary_pickup?.pin_code || '110055'}).`
+          : `Shiprocket pickup checked. Registered primary nickname is "${data?.primary_pickup?.pickup_location || 'Home'}".`,
+        type: data?.matches_registered ? 'success' : 'error',
+      });
+    } catch (err: any) {
+      setFeedback({ message: err.message, type: 'error' });
+    } finally {
+      setIsVerifyingPickup(false);
     }
   };
 
@@ -201,21 +272,42 @@ export default function PaymentShippingSettingsView({
 
             <div className="space-y-4 text-xs">
               <div>
-                <label className="block text-[10px] font-bold uppercase text-ink-muted mb-1">
-                  Primary Pickup Location Name (as registered in Shiprocket)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[10px] font-bold uppercase text-ink-muted">
+                    Primary Pickup Location Nickname (as registered in Shiprocket)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void handleVerifyPickup()}
+                    disabled={isVerifyingPickup}
+                    className="px-3 py-1 rounded-lg border border-[#E8E2D9] bg-[#FAF7F0] text-[11px] font-semibold text-ink hover:border-clay transition disabled:opacity-50"
+                  >
+                    {isVerifyingPickup ? 'Checking API…' : 'Verify Pickup via Shiprocket API'}
+                  </button>
+                </div>
                 <input
                   type="text"
                   value={pickupLocation}
                   onChange={(e) => setPickupLocation(e.target.value)}
-                  placeholder="e.g. Primary / Warehouse 1"
+                  placeholder="e.g. Home"
                   className="w-full px-4 py-2.5 rounded-xl border border-[#E8E2D9] text-xs focus:outline-hidden focus:border-clay"
                   required
                 />
                 <span className="text-[10px] text-ink-muted mt-1 block">
-                  Must match the exact pickup address nickname configured in your Shiprocket account settings.
+                  Must match your registered Shiprocket pickup nickname exactly (e.g. <code>Home</code> · 171 K, Arambagh, Paharganj, New Delhi 110055).
                 </span>
               </div>
+
+              {pickupCheckResult?.primary_pickup && (
+                <div className="p-3.5 rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] text-[11px] space-y-1">
+                  <div className="font-semibold text-ink">
+                    API Verified Primary: {pickupCheckResult.primary_pickup.pickup_location} ({pickupCheckResult.primary_pickup.pin_code})
+                  </div>
+                  <div className="text-ink-muted">
+                    {pickupCheckResult.primary_pickup.address}, {pickupCheckResult.primary_pickup.city}, {pickupCheckResult.primary_pickup.state}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

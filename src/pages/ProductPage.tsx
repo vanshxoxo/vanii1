@@ -70,6 +70,10 @@ export default function ProductPage() {
     );
   }
 
+  const productDept: Department = (product.department || product.productType || 'kids') as Department;
+  const deptInfo = resolveDepartment(productDept);
+  const specs = product.specifications;
+
   const wished = isWishlisted(product.id);
   const deptProducts = products.filter((p) => (p.department || p.productType || 'kids') === productDept);
   const related = deptProducts
@@ -86,10 +90,6 @@ export default function ProductPage() {
   const chosenSize = selectedSize || product.sizes[0];
   const selectedVariant = product.variants?.find((variant) => variant.colour === chosenColor && variant.size === chosenSize);
   const displayPrice = selectedVariant?.price ?? product.price;
-
-  const productDept: Department = (product.department || product.productType || 'kids') as Department;
-  const deptInfo = resolveDepartment(productDept);
-  const specs = product.specifications;
 
   const isJewellery = productDept === 'jewellery';
   const isWomenSuits = productDept === 'women_suits';

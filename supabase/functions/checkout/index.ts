@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, isAllowedOrigin } from "../_shared/cors.ts";
+import { autoDispatchShiprocketOrder } from "../_shared/shiprocket.ts";
 
 const json = (body: unknown, status = 200, origin: string | null = null) =>
   new Response(JSON.stringify(body), {
@@ -85,6 +86,9 @@ Deno.serve(async (request) => {
     } catch {
       // Non-blocking notification insert
     }
+
+    // Non-blocking auto shipment creation for confirmed COD order
+    await autoDispatchShiprocketOrder(service, order.id);
 
     return reply({
       order_id: order.id,

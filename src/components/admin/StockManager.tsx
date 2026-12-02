@@ -31,6 +31,8 @@ export default function StockManager({
       return vars.map((v: any) => {
         const inv = Array.isArray(v.inventory) ? v.inventory[0] : v.inventory;
         const qty = inv ? Number(inv.quantity_on_hand) : 0;
+        const reserved = inv ? Number(inv.quantity_reserved || 0) : 0;
+        const available = Math.max(0, qty - reserved);
         return {
           id: v.id,
           sku: v.sku,
@@ -39,6 +41,8 @@ export default function StockManager({
           colour_hex: v.colour_hex,
           is_active: v.is_active,
           stock: qty,
+          reserved,
+          available,
           productId: p.id,
           productName: p.name,
           productSlug: p.slug,
@@ -202,6 +206,7 @@ export default function StockManager({
                   <th className="py-3 px-4">Size</th>
                   <th className="py-3 px-4">SKU</th>
                   <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Reserved / Available</th>
                   <th className="py-3 px-4">Physical Stock</th>
                 </tr>
               </thead>
@@ -255,6 +260,11 @@ export default function StockManager({
                         >
                           {isOut ? 'Out of Stock' : isLow ? 'Low Stock' : 'In Stock'}
                         </span>
+                      </td>
+
+                      <td className="py-3 px-4 whitespace-nowrap text-xs">
+                        <span className="font-semibold text-ink">{v.available} avail</span>
+                        <span className="text-ink-muted ml-1">({v.reserved} reserved)</span>
                       </td>
 
                       <td className="py-3 px-4 whitespace-nowrap">

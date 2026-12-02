@@ -20,17 +20,25 @@ export default function ReturnsManagerView({ onRefresh }: ReturnsManagerViewProp
   const [awbInput, setAwbInput] = useState('');
   const [courierInput, setCourierInput] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isLoadingReturns, setIsLoadingReturns] = useState(true);
   const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const loadReturns = async () => {
-    if (!supabase) return;
+    if (!supabase) {
+      setIsLoadingReturns(false);
+      return;
+    }
+    setIsLoadingReturns(true);
     const { data, error } = await supabase
       .from('return_requests')
       .select('*, orders(order_number,total,status,payment_method,customer_email_snapshot,shipping_addresses(recipient_name,phone,city,state))')
       .order('created_at', { ascending: false });
-    if (!error && data) {
+    if (error) {
+      setFeedback({ message: `Could not load return requests: ${error.message}`, type: 'error' });
+    } else if (data) {
       setReturnRequests(data);
     }
+    setIsLoadingReturns(false);
   };
 
   useEffect(() => {
@@ -146,7 +154,9 @@ export default function ReturnsManagerView({ onRefresh }: ReturnsManagerViewProp
             <span className="text-xs text-ink-muted">{filtered.length} Requests</span>
           </div>
 
-          {filtered.length === 0 ? (
+          {isLoadingReturns ? (
+            <div className="py-16 text-center text-xs text-ink-muted">Loading customer return requests…</div>
+          ) : filtered.length === 0 ? (
             <div className="py-16 text-center text-xs text-ink-muted">
               <RotateCcw className="w-8 h-8 text-ink-muted mx-auto mb-2" />
               No customer returns or cancellation requests match the active filter.

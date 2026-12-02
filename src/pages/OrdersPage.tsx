@@ -10,7 +10,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, extractEdgeFunctionError } from '../lib/supabase';
 import { formatINR } from '../data';
 import Breadcrumbs from '../components/ui';
 import Button from '../components/Button';
@@ -18,6 +18,7 @@ import Button from '../components/Button';
 export default function OrdersPage() {
   const [orders, setOrders] = useState<any[]>([]);
   const [returnRequests, setReturnRequests] = useState<any[]>([]);
+  const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null);
   const [message, setMessage] = useState('Retrieving order history…');
   const [trackingOrder, setTrackingOrder] = useState('');
 
@@ -31,10 +32,23 @@ export default function OrdersPage() {
 
   const loadData = async () => {
     if (!supabase) {
+      setIsSignedIn(false);
       setMessage('Connect Supabase to view your verified orders.');
       return;
     }
     try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        setIsSignedIn(false);
+        setOrders([]);
+        setReturnRequests([]);
+        setMessage('');
+        return;
+      }
+      setIsSignedIn(true);
+
       const [ordersRes, returnsRes] = await Promise.all([
         supabase
           .from('orders')
@@ -74,7 +88,8 @@ export default function OrdersPage() {
       body: { action: 'track', order_id: orderId },
     });
     if (error || data?.error) {
-      setMessage(error?.message || data.error);
+      const errMsg = data?.error || (await extractEdgeFunctionError(error, 'Could not refresh tracking.'));
+      setMessage(errMsg);
       setTrackingOrder('');
       return;
     }
@@ -195,7 +210,20 @@ export default function OrdersPage() {
         </div>
       )}
 
-      {orders.length === 0 && !isSupabaseConfigured ? null : orders.length === 0 ? (
+      {orders.length === 0 && !isSupabaseConfigured ? null : isSignedIn === false ? (
+        <div className="mt-12 text-center py-20 rounded-3xl bg-white border border-charcoal/10 max-w-lg mx-auto p-8 shadow-xs">
+          <div className="w-16 h-16 rounded-full bg-ivory flex items-center justify-center mx-auto mb-4">
+            <Package size={26} className="text-charcoal-light" />
+          </div>
+          <h2 className="font-serif text-2xl text-charcoal mb-2">Sign In to Track Orders</h2>
+          <p className="text-xs text-charcoal-soft mb-6 leading-relaxed">
+            Access your VJ Collection order history, courier tracking updates, and return or cancellation concierge from your client account.
+          </p>
+          <Link to="/account">
+            <Button variant="primary" size="md">Sign In to Account <ArrowRight size={14} /></Button>
+          </Link>
+        </div>
+      ) : orders.length === 0 ? (
         <div className="mt-12 text-center py-20 rounded-3xl bg-white border border-charcoal/10 max-w-lg mx-auto p-8 shadow-xs">
           <div className="w-16 h-16 rounded-full bg-ivory flex items-center justify-center mx-auto mb-4">
             <Package size={26} className="text-charcoal-light" />

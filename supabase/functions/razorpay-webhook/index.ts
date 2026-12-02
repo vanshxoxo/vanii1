@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { autoDispatchShiprocketOrder } from "../_shared/shiprocket.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -156,6 +157,9 @@ Deno.serve(async (request) => {
       } catch {
         // Notification table is optional if migration 0007 is pending.
       }
+
+      // Non-blocking auto shipment creation after payment capture confirmation
+      await autoDispatchShiprocketOrder(service, payment.order_id);
     }
   } else if (event.event === "payment.failed") {
     const entity = event.payload?.payment?.entity;

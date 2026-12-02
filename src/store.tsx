@@ -65,7 +65,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       userIdRef.current = nextId;
       setUserId(nextId);
     };
-    void supabase.auth.getSession().then(({ data }) => applyUser(data.session?.user.id || null));
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => applyUser(data.session?.user.id || null))
+      .catch(() => applyUser(null));
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => applyUser(session?.user.id || null));
     return () => listener.subscription.unsubscribe();
   }, []);
@@ -76,6 +79,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let alive = true;
     setRemoteReady(false);
     async function loadCustomerState() {
+      try {
       const { data: cartRow } = await supabase!.from('carts').select('id').eq('customer_id', customerId).eq('status', 'active').maybeSingle();
       let cartId = cartRow?.id as string | undefined;
       if (!cartId) {
@@ -116,6 +120,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (alive) setWishlist(ids);
       }
       if (alive) setRemoteReady(true);
+      } catch (err) {
+        console.error('Customer cart/wishlist hydration failed:', err);
+        if (alive) setRemoteReady(true);
+      }
     }
     void loadCustomerState();
     return () => { alive = false; };

@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { useEffect } from 'react';
 import { StoreProvider } from './store';
 import Header from './components/Header';
@@ -54,16 +54,35 @@ function PageTransition({ children }: { children: React.ReactNode }) {
   );
 }
 
+function OAuthCallbackBridge() {
+  const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (pathname === '/account') return;
+    const hasOAuthParams =
+      search.includes('code=') ||
+      search.includes('error=') ||
+      hash.includes('access_token=') ||
+      hash.includes('error=');
+    if (hasOAuthParams) {
+      navigate(`/account${search}${hash}`, { replace: true });
+    }
+  }, [pathname, search, hash, navigate]);
+  return null;
+}
+
 export default function App() {
   return (
-    <BrowserRouter>
-      <StoreProvider>
-        <ScrollToTop />
-        <HandleHashScroll />
-        <div className="flex min-h-screen flex-col overflow-x-clip bg-ivory text-charcoal">
-          <Header />
-          <main className="flex-1">
-            <ErrorBoundary>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <StoreProvider>
+          <ScrollToTop />
+          <HandleHashScroll />
+          <OAuthCallbackBridge />
+          <div className="flex min-h-screen flex-col overflow-x-clip bg-ivory text-charcoal">
+            <Header />
+            <main className="flex-1">
+              <ErrorBoundary>
               <PageTransition>
                 <Routes>
                 <Route path="/" element={<HomePage />} />
@@ -113,6 +132,7 @@ export default function App() {
         <ToastContainer />
       </StoreProvider>
     </BrowserRouter>
+    </ErrorBoundary>
   );
 }
 

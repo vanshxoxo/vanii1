@@ -9,7 +9,32 @@ const env = import.meta.env as ImportMetaEnv & {
 const url = env.VITE_SUPABASE_URL?.trim();
 const key = (env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY)?.trim();
 export const isSupabaseConfigured = Boolean(url && key);
-export const supabase = isSupabaseConfigured ? createClient(url!, key!) : null;
+export const supabase = isSupabaseConfigured
+  ? createClient(url!, key!, {
+      auth: {
+        detectSessionInUrl: true,
+        persistSession: true,
+        autoRefreshToken: true,
+      },
+    })
+  : null;
+
+/** Extracts clean JSON `{ error }` messages from Supabase Edge Function HTTP errors. */
+export async function extractEdgeFunctionError(fnError: unknown, fallback: string): Promise<string> {
+  if (!fnError || typeof fnError !== 'object') return fallback;
+  const err = fnError as { message?: string; context?: Response };
+  if (err.context && typeof err.context.json === 'function') {
+    try {
+      const cloned = typeof err.context.clone === 'function' ? err.context.clone() : err.context;
+      const body = (await cloned.json()) as { error?: string; message?: string } | null;
+      if (body?.error) return body.error;
+      if (body?.message) return body.message;
+    } catch {
+      // Ignore unparseable body
+    }
+  }
+  return err.message || fallback;
+}
 
 export function publicMediaUrl(asset: {
   provider: 'cloudinary' | 'imagekit' | 'external' | 'supabase';

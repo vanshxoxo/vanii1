@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   RefreshCw,
   CheckCircle2,
@@ -6,29 +6,56 @@ import {
   ArrowDownRight,
 } from 'lucide-react';
 import { formatINR } from '../../data';
-import { supabase } from '../../lib/supabase';
+import { supabase, extractEdgeFunctionError } from '../../lib/supabase';
 
 interface FinanceStudioViewProps {
   orders: any[];
   onRefresh: () => Promise<void> | void;
+  initialTab?: 'payments' | 'refunds' | 'transactions' | 'reports';
 }
 
-export default function FinanceStudioView({ orders, onRefresh }: FinanceStudioViewProps) {
-  const [activeTab, setActiveTab] = useState<'payments' | 'refunds' | 'transactions' | 'reports'>('payments');
+export default function FinanceStudioView({
+  orders,
+  onRefresh,
+  initialTab = 'payments',
+}: FinanceStudioViewProps) {
+  const [activeTab, setActiveTab] = useState<'payments' | 'refunds' | 'transactions' | 'reports'>(initialTab);
   const [refundOrderId, setRefundOrderId] = useState('');
   const [refundAmount, setRefundAmount] = useState('');
   const [refundReason, setRefundReason] = useState('');
   const [isSubmittingRefund, setIsSubmittingRefund] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
   // Financial aggregates
-  const paidOrders = orders.filter((o) => o.status === 'paid' || o.status === 'delivered' || o.status === 'shipped');
+  const paidOrders = orders.filter((o) =>
+    ['paid', 'processing', 'shipped', 'delivered'].includes(o.status)
+  );
   const totalRevenue = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const codOrders = orders.filter((o) => o.payment_method === 'cod');
   const prepaidOrders = orders.filter((o) => o.payment_method === 'razorpay');
-  const codRevenue = codOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
-  const prepaidRevenue = prepaidOrders.filter((o) => o.status !== 'pending_payment').reduce((sum, o) => sum + Number(o.total || 0), 0);
-  const pendingRevenue = orders.filter((o) => o.status === 'pending_payment').reduce((sum, o) => sum + Number(o.total || 0), 0);
+  const codRevenue = codOrders
+    .filter((o) => o.status !== 'cancelled' && o.status !== 'refunded')
+    .reduce((sum, o) => sum + Number(o.total || 0), 0);
+  const prepaidRevenue = prepaidOrders
+    .filter((o) => !['pending_payment', 'cancelled', 'refunded'].includes(o.status))
+    .reduce((sum, o) => sum + Number(o.total || 0), 0);
+  const pendingRevenue = orders
+    .filter((o) => o.status === 'pending_payment')
+    .reduce((sum, o) => sum + Number(o.total || 0), 0);
+
+  const refundRecords = orders.flatMap((o) =>
+    (o.payments || []).flatMap((p: any) =>
+      (p.refunds || []).map((r: any) => ({
+        ...r,
+        order_number: o.order_number,
+        customer_email: o.customer_email_snapshot,
+      }))
+    )
+  );
 
   const handleIssueRefund = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,7 +64,7 @@ export default function FinanceStudioView({ orders, onRefresh }: FinanceStudioVi
     setFeedback(null);
     try {
       const amountPaise = Math.round(Number(refundAmount) * 100);
-      const idempotencyKey = `ref-${refundOrderId.slice(0, 8)}-${Date.now()}`;
+      const idempotencyKey = crypto.randomUUID();
       const { data, error } = await supabase.functions.invoke('refund-payment', {
         body: {
           order_id: refundOrderId,
@@ -46,9 +73,10 @@ export default function FinanceStudioView({ orders, onRefresh }: FinanceStudioVi
           idempotency_key: idempotencyKey,
         },
       });
-      if (error || data?.error) throw new Error(error?.message || data?.error);
+      if (error) throw new Error(await extractEdgeFunctionError(error, 'Refund request failed.'));
+      if (data?.error) throw new Error(data.error);
       setFeedback({
-        message: `Refund of ${formatINR(Number(refundAmount))} issued successfully! Provider Refund ID: ${data.provider_refund_id || 'Processed'}.`,
+        message: `Refund request for ${formatINR(Number(refundAmount))} submitted! Status: ${data.status || 'pending'} (${data.provider_refund_id || 'awaiting webhook'}).`,
         type: 'success',
       });
       setRefundOrderId('');
@@ -223,10 +251,51 @@ export default function FinanceStudioView({ orders, onRefresh }: FinanceStudioVi
             <p className="text-xs text-ink-muted">
               Authoritative record of all full and partial refunds sent through Razorpay
             </p>
-            <div className="py-12 text-center text-xs text-ink-muted">
-              <RefreshCw className="w-8 h-8 text-ink-muted mx-auto mb-2" />
-              All processed refunds will display here with gateway reference IDs and audit timestamps.
-            </div>
+            {refundRecords.length === 0 ? (
+              <div className="py-12 text-center text-xs text-ink-muted">
+                <RefreshCw className="w-8 h-8 text-ink-muted mx-auto mb-2" />
+                No refunds recorded yet. Processed Razorpay refunds will appear here with provider IDs.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E8E2D9] text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                      <th className="pb-3">Order</th>
+                      <th className="pb-3">Refund ID</th>
+                      <th className="pb-3">Amount</th>
+                      <th className="pb-3">Reason</th>
+                      <th className="pb-3 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E8E2D9]">
+                    {refundRecords.map((r: any) => (
+                      <tr key={r.id || r.provider_refund_id} className="hover:bg-[#FAF7F0] transition">
+                        <td className="py-3 font-semibold text-ink">#{r.order_number}</td>
+                        <td className="py-3 font-mono text-[11px] text-ink-muted">
+                          {r.provider_refund_id || 'Pending'}
+                        </td>
+                        <td className="py-3 font-serif font-bold text-ink">{formatINR(Number(r.amount))}</td>
+                        <td className="py-3 text-ink-muted">{r.reason || '—'}</td>
+                        <td className="py-3 text-right">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                              r.status === 'processed'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : r.status === 'failed'
+                                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {r.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           {/* INITIATE REFUND CARD */}
@@ -253,7 +322,12 @@ export default function FinanceStudioView({ orders, onRefresh }: FinanceStudioVi
                 >
                   <option value="">Choose an eligible order...</option>
                   {orders
-                    .filter((o) => o.payment_method === 'razorpay' && o.status !== 'cancelled')
+                    .filter(
+                      (o) =>
+                        o.payment_method === 'razorpay' &&
+                        !['pending_payment', 'cancelled', 'refunded'].includes(o.status) &&
+                        (Array.isArray(o.payments) ? o.payments[0]?.status === 'captured' : true)
+                    )
                     .map((o) => (
                       <option key={o.id} value={o.id}>
                         Order #{o.order_number} ({formatINR(Number(o.total))})

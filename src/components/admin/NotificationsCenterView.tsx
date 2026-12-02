@@ -6,17 +6,21 @@ export default function NotificationsCenterView() {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [filter, setFilter] = useState('all');
   const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const loadNotifications = async () => {
     if (!supabase) return;
     setIsLoading(true);
+    setLoadError('');
     try {
       const { data, error } = await supabase
         .from('customer_notifications')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(100);
-      if (!error && data) {
+      if (error) {
+        setLoadError(error.message);
+      } else if (data) {
         setNotifications(data);
       }
     } finally {
@@ -58,7 +62,17 @@ export default function NotificationsCenterView() {
 
       {/* FILTER BUTTONS */}
       <div className="flex flex-wrap gap-2">
-        {['all', 'order_placed', 'payment_confirmed', 'shipment_created', 'delivered', 'return_requested', 'cancellation_requested'].map((ev) => (
+        {[
+          'all',
+          'order_placed',
+          'payment_confirmed',
+          'shipment_created',
+          'shipment_in_transit',
+          'shipment_out_for_delivery',
+          'shipment_delivered',
+          'return_requested',
+          'cancellation_requested',
+        ].map((ev) => (
           <button
             key={ev}
             onClick={() => setFilter(ev)}
@@ -70,6 +84,12 @@ export default function NotificationsCenterView() {
           </button>
         ))}
       </div>
+
+      {loadError && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+          Could not load notifications: {loadError}
+        </div>
+      )}
 
       {/* NOTIFICATIONS TABLE */}
       <div className="bg-white rounded-3xl border border-[#E8E2D9] p-6 shadow-xs space-y-4">

@@ -114,10 +114,19 @@ export default function AccountPage() {
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
   const [passwordSuccessMsg, setPasswordSuccessMsg] = useState('');
 
-  // Clean trailing hash if present (e.g. /account#)
+  // Surface OAuth URL errors clearly and only strip clean hash fragments after Supabase initializes
   useEffect(() => {
-    if (window.location.hash === '#' || window.location.hash.startsWith('#access_token=')) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const authErr =
+      searchParams.get('error_description') ||
+      hashParams.get('error_description') ||
+      searchParams.get('error') ||
+      hashParams.get('error');
+
+    if (authErr) {
+      setError(decodeURIComponent(authErr.replace(/\+/g, ' ')));
+      setGoogleBusy(false);
     }
   }, []);
 
@@ -232,23 +241,42 @@ export default function AccountPage() {
 
     let isMounted = true;
 
-    // Check active session
-    void supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!isMounted) return;
-      const currentUser = session?.user || null;
-      setUser(currentUser);
-      if (currentUser) {
-        void loadCustomerData(currentUser);
-      }
-      setIsInitializing(false);
-    });
+    // Check active session safely (wait for URL hash/PKCE exchange before cleaning URL)
+    void supabase.auth
+      .getSession()
+      .then(({ data: { session }, error: sessionErr }) => {
+        if (!isMounted) return;
+        if (sessionErr) {
+          setError(sessionErr.message || 'Could not verify sign-in session.');
+        }
+        const currentUser = session?.user || null;
+        setUser(currentUser);
+        if (currentUser) {
+          void loadCustomerData(currentUser);
+        }
+        if (window.location.hash === '#' || (currentUser && window.location.hash.startsWith('#access_token='))) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!isMounted) return;
+        const msg = err instanceof Error ? err.message : 'Unable to initialize account session.';
+        setError(msg);
+      })
+      .finally(() => {
+        if (isMounted) setIsInitializing(false);
+      });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!isMounted) return;
       const currentUser = session?.user || null;
       setUser(currentUser);
       if (currentUser) {
+        setError('');
         void loadCustomerData(currentUser);
+        if (window.location.hash.startsWith('#access_token=')) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
       } else {
         setProfile(null);
         setOrders([]);
@@ -867,10 +895,10 @@ export default function AccountPage() {
                         <div className="flex items-center gap-3">
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${getOrderStatusBadge(
-                              o.status
+                              o.status || 'pending'
                             )}`}
                           >
-                            {o.status.replace('_', ' ')}
+                            {(o.status || 'pending').replace(/_/g, ' ')}
                           </span>
                           <span className="font-bold text-charcoal">{formatINR(Number(o.total))}</span>
                           <Link
@@ -963,10 +991,10 @@ export default function AccountPage() {
                           </span>
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${getOrderStatusBadge(
-                              o.status
+                              o.status || 'pending'
                             )}`}
                           >
-                            {o.status.replace('_', ' ')}
+                            {(o.status || 'pending').replace(/_/g, ' ')}
                           </span>
                         </div>
                         <p className="text-charcoal-soft text-[11px] flex items-center gap-3">
@@ -1238,7 +1266,7 @@ export default function AccountPage() {
                   </label>
                   <input
                     type="email"
-                    value={user.email}
+                    value={user.email || ''}
                     disabled
                     className="w-full px-4 py-2.5 rounded-xl border border-charcoal/10 bg-ivory text-charcoal-soft cursor-not-allowed"
                   />

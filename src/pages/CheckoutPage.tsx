@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Lock, ShoppingBag, ShieldCheck, Truck, CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
 import { useStore } from '../useStore';
 import { formatINR } from '../data';
-import { supabase } from '../lib/supabase';
+import { supabase, extractEdgeFunctionError } from '../lib/supabase';
 import Button from '../components/Button';
 import Breadcrumbs from '../components/ui';
 
@@ -79,22 +79,6 @@ function isEdgeFunctionUnavailable(fnError: unknown): boolean {
   if (!fnError || typeof fnError !== 'object') return false;
   const err = fnError as { name?: string; context?: { status?: number } };
   return err.name === 'FunctionsFetchError' || err.context?.status === 404;
-}
-
-async function extractEdgeFunctionError(fnError: unknown, fallback: string): Promise<string> {
-  if (!fnError || typeof fnError !== 'object') return fallback;
-  const err = fnError as { message?: string; context?: Response };
-  if (err.context && typeof err.context.json === 'function') {
-    try {
-      const cloned = typeof err.context.clone === 'function' ? err.context.clone() : err.context;
-      const body = (await cloned.json()) as { error?: string; message?: string } | null;
-      if (body?.error) return body.error;
-      if (body?.message) return body.message;
-    } catch {
-      // Ignore unparseable body and fall back to message
-    }
-  }
-  return err.message || fallback;
 }
 
 const blankAddress = {
@@ -246,6 +230,16 @@ export default function CheckoutPage() {
     event.preventDefault();
     setError('');
     setMessage('');
+
+    const phoneDigits = address.phone.replace(/\D/g, '');
+    if (phoneDigits.length < 10) {
+      setError('Enter a valid 10-digit mobile phone number for courier delivery.');
+      return;
+    }
+    if (!/^\d{6}$/.test(address.postal_code.trim())) {
+      setError('Enter a valid 6-digit Indian PIN code.');
+      return;
+    }
 
     const amountPaise = Math.round(orderFinalTotal * 100);
 
