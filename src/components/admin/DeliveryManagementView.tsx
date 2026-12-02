@@ -314,14 +314,20 @@ export default function DeliveryManagementView({
             type="button"
             onClick={() =>
               void invokeShiprocket({ action: 'verify_pickup' }, 'Could not verify pickup location.')
-                .then((d) =>
+                .then((d) => {
+                  const p = d?.primary_pickup;
+                  const nick = p?.pickup_location || d?.configured_pickup_location || 'Home';
+                  const pin = p?.pin_code || d?.configured_pickup_pincode || '110055';
+                  const addr = [p?.address, p?.address_2, p?.city, p?.state].filter(Boolean).join(', ');
                   setFeedback({
                     message: d?.matches_registered
-                      ? `Verified Shiprocket primary pickup "${d.configured_pickup_location}" (PIN ${d.primary_pickup?.pin_code || '110055'}).`
-                      : `Primary pickup registered in Shiprocket: "${d?.primary_pickup?.pickup_location || 'Home'}" (Configured: "${d?.configured_pickup_location || 'unset'}").`,
+                      ? `Verified Shiprocket primary pickup "${nick}" · ${addr} · PIN ${pin}.`
+                      : `Registered primary pickup is "${nick}" (${addr || 'New Delhi'}, PIN ${pin}), while secret is "${
+                          d?.secret_pickup_location || 'unset'
+                        }".`,
                     type: d?.matches_registered ? 'success' : 'error',
-                  })
-                )
+                  });
+                })
                 .catch((e) => setFeedback({ message: e.message, type: 'error' }))
             }
             disabled={isActionBusy}

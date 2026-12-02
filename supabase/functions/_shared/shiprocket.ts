@@ -350,18 +350,46 @@ export class ShiprocketProvider {
   }
 }
 
-export async function resolvePickupLocation(service: SupabaseClient): Promise<string> {
-  const envPickup = Deno.env.get("SHIPROCKET_PICKUP_LOCATION")?.trim();
-  if (envPickup) return envPickup;
+export function cleanPickupNickname(raw: unknown): string {
+  const val = String(raw || "").trim();
+  const stripped = val.replace(/\s+\d{6}$/, "").trim();
+  return stripped || val;
+}
 
+export async function resolvePickupLocation(service: SupabaseClient): Promise<{
+  effective: string;
+  secretValue: string;
+  dbValue: string;
+}> {
+  const secretValue = cleanPickupNickname(Deno.env.get("SHIPROCKET_PICKUP_LOCATION"));
   const { data } = await service
     .from("store_settings")
     .select("setting_value")
     .eq("setting_key", "shiprocket_pickup_location")
     .maybeSingle();
 
-  const dbPickup = typeof data?.setting_value === "string" ? data.setting_value.trim() : "";
-  return dbPickup;
+  const rawDbValue = typeof data?.setting_value === "string" ? data.setting_value.trim() : "";
+  const dbValue = cleanPickupNickname(rawDbValue);
+  return {
+    effective: secretValue || dbValue,
+    secretValue,
+    dbValue: rawDbValue,
+  };
+}
+
+export async function resolvePickupPincode(service: SupabaseClient): Promise<string> {
+  const envPin = Deno.env.get("SHIPROCKET_PICKUP_PINCODE")?.trim();
+  if (envPin && /^\d{6}$/.test(envPin)) return envPin;
+
+  const { data } = await service
+    .from("store_settings")
+    .select("setting_value")
+    .eq("setting_key", "shiprocket_pickup_pincode")
+    .maybeSingle();
+
+  const dbPin = data?.setting_value != null ? String(data.setting_value).trim() : "";
+  if (/^\d{6}$/.test(dbPin)) return dbPin;
+  return DEFAULT_PICKUP_PINCODE;
 }
 
 export interface DispatchOutcome {
@@ -382,7 +410,8 @@ export async function dispatchShiprocketOrder(
 ): Promise<DispatchOutcome> {
   const email = Deno.env.get("SHIPROCKET_EMAIL")?.trim() || "";
   const password = Deno.env.get("SHIPROCKET_PASSWORD")?.trim() || "";
-  const pickupLocation = await resolvePickupLocation(service);
+  const pickupConfig = await resolvePickupLocation(service);
+  const pickupLocation = pickupConfig.effective;
 
   if (!email || !password || !pickupLocation) {
     return {

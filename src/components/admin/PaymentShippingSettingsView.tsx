@@ -8,12 +8,18 @@ import {
   Lock,
   Save,
 } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { supabase, extractEdgeFunctionError } from '../../lib/supabase';
 
 interface PaymentShippingSettingsViewProps {
   settings: any;
   onRefresh: () => Promise<void> | void;
   initialTab?: 'payment' | 'shipping';
+}
+
+function normalizePickupNickname(raw: unknown): string {
+  const val = String(raw || '').trim();
+  if (/^home\s+\d{6}$/i.test(val)) return 'Home';
+  return val || 'Home';
 }
 
 export default function PaymentShippingSettingsView({
@@ -29,10 +35,13 @@ export default function PaymentShippingSettingsView({
     settings?.standard_shipping_fee !== undefined ? String(settings.standard_shipping_fee) : '99'
   );
   const [codFee, setCodFee] = useState(
-    settings?.cod_surcharge !== undefined ? String(settings.cod_surcharge) : '0'
+    settings?.cod_surcharge !== undefined ? String(settings.cod_surcharge) : '10'
   );
   const [pickupLocation, setPickupLocation] = useState(
-    settings?.shiprocket_pickup_location || 'Home'
+    normalizePickupNickname(settings?.shiprocket_pickup_location)
+  );
+  const [pickupPincode, setPickupPincode] = useState(
+    settings?.shiprocket_pickup_pincode ? String(settings.shiprocket_pickup_pincode) : '110055'
   );
   const [pickupCheckResult, setPickupCheckResult] = useState<any>(null);
   const [isVerifyingPickup, setIsVerifyingPickup] = useState(false);
@@ -54,13 +63,34 @@ export default function PaymentShippingSettingsView({
       setCodFee(String(settings.cod_surcharge));
     }
     if (settings?.shiprocket_pickup_location) {
-      setPickupLocation(String(settings.shiprocket_pickup_location));
+      setPickupLocation(normalizePickupNickname(settings.shiprocket_pickup_location));
+    }
+    if (settings?.shiprocket_pickup_pincode) {
+      setPickupPincode(String(settings.shiprocket_pickup_pincode));
     }
   }, [settings]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supabase) return;
+    const cleanNickname = pickupLocation.trim();
+    const cleanPin = pickupPincode.trim();
+
+    if (!cleanNickname || /\d{6}$/.test(cleanNickname)) {
+      setFeedback({
+        message: 'Enter only the Shiprocket pickup nickname (for example "Home"), without appending the 6-digit PIN code.',
+        type: 'error',
+      });
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanPin)) {
+      setFeedback({
+        message: 'Pickup PIN code must be a valid 6-digit Indian PIN (e.g. 110055).',
+        type: 'error',
+      });
+      return;
+    }
+
     setIsSaving(true);
     setFeedback(null);
     try {
@@ -86,7 +116,13 @@ export default function PaymentShippingSettingsView({
         },
         {
           setting_key: 'shiprocket_pickup_location',
-          setting_value: pickupLocation.trim() || 'Home',
+          setting_value: cleanNickname,
+          is_public: false,
+          updated_at: now,
+        },
+        {
+          setting_key: 'shiprocket_pickup_pincode',
+          setting_value: cleanPin,
           is_public: false,
           updated_at: now,
         },
@@ -95,7 +131,10 @@ export default function PaymentShippingSettingsView({
         .from('store_settings')
         .upsert(rows, { onConflict: 'setting_key' });
       if (error) throw error;
-      setFeedback({ message: 'Store checkout and delivery settings saved successfully.', type: 'success' });
+      setFeedback({
+        message: `Shipping settings saved (Pickup: "${cleanNickname}", Origin PIN: ${cleanPin}).`,
+        type: 'success',
+      });
       await onRefresh();
     } catch (err: any) {
       setFeedback({ message: err.message, type: 'error' });
@@ -109,22 +148,40 @@ export default function PaymentShippingSettingsView({
     setIsVerifyingPickup(true);
     setFeedback(null);
     try {
+      const requested = pickupLocation.trim();
       const { data, error } = await supabase.functions.invoke('shiprocket', {
-        body: { action: 'verify_pickup' },
+        body: { action: 'verify_pickup', pickup_location: requested },
       });
-      if (error || data?.error) {
-        throw new Error(data?.error || error?.message || 'Pickup verification failed.');
+      if (error) {
+        throw new Error(await extractEdgeFunctionError(error, 'Pickup verification failed.'));
+      }
+      if (data?.error) {
+        throw new Error(data.error);
       }
       setPickupCheckResult(data);
-      if (data?.primary_pickup?.pickup_location && !settings?.shiprocket_pickup_location) {
-        setPickupLocation(String(data.primary_pickup.pickup_location));
+
+      const primary = data?.primary_pickup;
+      const verifiedName = primary?.pickup_location || data?.configured_pickup_location || 'Home';
+      const verifiedPin = primary?.pin_code || data?.configured_pickup_pincode || '110055';
+      const verifiedAddr = [primary?.address, primary?.address_2, primary?.city, primary?.state]
+        .filter(Boolean)
+        .join(', ');
+
+      if (data?.matches_registered) {
+        setFeedback({
+          message: `Verified Shiprocket primary pickup "${verifiedName}" · ${verifiedAddr} · PIN ${verifiedPin}.`,
+          type: 'success',
+        });
+      } else {
+        setFeedback({
+          message: `Mismatch detected: Entered "${requested || '(empty)'}" or secret "${
+            data?.secret_pickup_location || 'unset'
+          }" does not match registered Shiprocket primary pickup "${verifiedName}" (PIN ${verifiedPin}${
+            verifiedAddr ? `, ${verifiedAddr}` : ''
+          }). Save "${verifiedName}" without appending the PIN.`,
+          type: 'error',
+        });
       }
-      setFeedback({
-        message: data?.matches_registered
-          ? `Verified Shiprocket primary pickup location "${data.configured_pickup_location}" (PIN ${data.primary_pickup?.pin_code || '110055'}).`
-          : `Shiprocket pickup checked. Registered primary nickname is "${data?.primary_pickup?.pickup_location || 'Home'}".`,
-        type: data?.matches_registered ? 'success' : 'error',
-      });
     } catch (err: any) {
       setFeedback({ message: err.message, type: 'error' });
     } finally {
@@ -271,40 +328,85 @@ export default function PaymentShippingSettingsView({
             </div>
 
             <div className="space-y-4 text-xs">
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="block text-[10px] font-bold uppercase text-ink-muted">
-                    Primary Pickup Location Nickname (as registered in Shiprocket)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => void handleVerifyPickup()}
-                    disabled={isVerifyingPickup}
-                    className="px-3 py-1 rounded-lg border border-[#E8E2D9] bg-[#FAF7F0] text-[11px] font-semibold text-ink hover:border-clay transition disabled:opacity-50"
-                  >
-                    {isVerifyingPickup ? 'Checking API…' : 'Verify Pickup via Shiprocket API'}
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={pickupLocation}
-                  onChange={(e) => setPickupLocation(e.target.value)}
-                  placeholder="e.g. Home"
-                  className="w-full px-4 py-2.5 rounded-xl border border-[#E8E2D9] text-xs focus:outline-hidden focus:border-clay"
-                  required
-                />
-                <span className="text-[10px] text-ink-muted mt-1 block">
-                  Must match your registered Shiprocket pickup nickname exactly (e.g. <code>Home</code> · 171 K, Arambagh, Paharganj, New Delhi 110055).
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase text-ink-muted">
+                  Warehouse Pickup Configuration (Origin Only — Customer Delivery Addresses Remain Dynamic)
                 </span>
+                <button
+                  type="button"
+                  onClick={() => void handleVerifyPickup()}
+                  disabled={isVerifyingPickup}
+                  className="px-3 py-1.5 rounded-lg border border-[#E8E2D9] bg-[#FAF7F0] text-[11px] font-semibold text-ink hover:border-clay transition disabled:opacity-50"
+                >
+                  {isVerifyingPickup ? 'Checking API…' : 'Verify Pickup via Shiprocket API'}
+                </button>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-ink-muted mb-1">
+                    Primary Pickup Location Nickname (Shiprocket API)
+                  </label>
+                  <input
+                    type="text"
+                    value={pickupLocation}
+                    onChange={(e) => setPickupLocation(e.target.value)}
+                    placeholder="Home"
+                    className="w-full px-4 py-2.5 rounded-xl border border-[#E8E2D9] text-xs focus:outline-hidden focus:border-clay"
+                    required
+                  />
+                  <span className="text-[10px] text-ink-muted mt-1 block">
+                    Exact registered Shiprocket nickname only (<code>Home</code>). Never append the PIN code.
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-ink-muted mb-1">
+                    Origin Pickup PIN Code (Separate Setting)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pickupPincode}
+                    onChange={(e) => setPickupPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="110055"
+                    className="w-full px-4 py-2.5 rounded-xl border border-[#E8E2D9] text-xs focus:outline-hidden focus:border-clay"
+                    required
+                  />
+                  <span className="text-[10px] text-ink-muted mt-1 block">
+                    Registered origin warehouse PIN (171 K, Arambagh, Paharganj, New Delhi 110055).
+                  </span>
+                </div>
               </div>
 
               {pickupCheckResult?.primary_pickup && (
-                <div className="p-3.5 rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] text-[11px] space-y-1">
-                  <div className="font-semibold text-ink">
-                    API Verified Primary: {pickupCheckResult.primary_pickup.pickup_location} ({pickupCheckResult.primary_pickup.pin_code})
+                <div
+                  className={`p-4 rounded-xl border text-[11px] space-y-1 ${
+                    pickupCheckResult.matches_registered
+                      ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+                      : 'bg-amber-50/70 border-amber-200 text-amber-950'
+                  }`}
+                >
+                  <div className="font-semibold">
+                    {pickupCheckResult.matches_registered ? 'Verified Primary Pickup: ' : 'Registered Shiprocket Primary: '}
+                    <code>{pickupCheckResult.primary_pickup.pickup_location}</code> · PIN{' '}
+                    <strong>{pickupCheckResult.primary_pickup.pin_code}</strong>
                   </div>
-                  <div className="text-ink-muted">
-                    {pickupCheckResult.primary_pickup.address}, {pickupCheckResult.primary_pickup.city}, {pickupCheckResult.primary_pickup.state}
+                  <div>
+                    {[
+                      pickupCheckResult.primary_pickup.address,
+                      pickupCheckResult.primary_pickup.address_2,
+                      pickupCheckResult.primary_pickup.city,
+                      pickupCheckResult.primary_pickup.state,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </div>
+                  <div className="text-[10px] opacity-80">
+                    Supabase Secret: <code>{pickupCheckResult.secret_pickup_location || 'unset'}</code> · Stored Setting:{' '}
+                    <code>{pickupCheckResult.db_pickup_location || 'unset'}</code> · Phone Verified:{' '}
+                    {pickupCheckResult.primary_pickup.phone_verified ? 'Yes' : 'Check Shiprocket'}
                   </div>
                 </div>
               )}

@@ -1,12 +1,12 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, isAllowedOrigin } from "../_shared/cors.ts";
 import {
-  DEFAULT_PICKUP_PINCODE,
   ShiprocketProvider,
   asRecord,
   dispatchShiprocketOrder,
   mapShiprocketStatus,
   resolvePickupLocation,
+  resolvePickupPincode,
 } from "../_shared/shiprocket.ts";
 
 const json = (body: unknown, status = 200, origin: string | null = null) =>
@@ -47,8 +47,9 @@ Deno.serve(async (request) => {
     if (!/^\d{6}$/.test(deliveryPincode)) {
       return reply({ error: "Valid 6-digit Indian PIN code required." }, 400);
     }
+    const serviceForPin = createClient(url, serviceKey, { auth: { persistSession: false } });
     const pickupPincode = String(
-      body.pickup_pincode || Deno.env.get("SHIPROCKET_PICKUP_PINCODE") || DEFAULT_PICKUP_PINCODE
+      body.pickup_pincode || (await resolvePickupPincode(serviceForPin))
     ).trim();
     const weightKg = Number(body.weight_kg || 0.5);
     const isCod = Boolean(body.cod);
@@ -100,21 +101,64 @@ Deno.serve(async (request) => {
       );
     }
     try {
-      const configuredPickup = await resolvePickupLocation(service);
+      const pickupConfig = await resolvePickupLocation(service);
+      const configuredPickupPin = await resolvePickupPincode(service);
+      const requestedPickup = String(body.pickup_location || "").trim();
+      const targetNickname = requestedPickup || pickupConfig.effective;
       const provider = new ShiprocketProvider(email, password);
       const pickups = await provider.getPickupAddresses();
+
       const matched = pickups.find(
-        (p) => String(p.pickup_location || "").trim() === configuredPickup
+        (p) => String(p.pickup_location || "").trim() === targetNickname
+      );
+      const secretMatched = pickups.find(
+        (p) => String(p.pickup_location || "").trim() === pickupConfig.secretValue
       );
       const primary =
-        pickups.find((p) => Number(p.is_primary_location) === 1 || p.is_primary_location === true) ||
         matched ||
+        pickups.find((p) => Number(p.is_primary_location) === 1 || p.is_primary_location === true) ||
         pickups[0] ||
         null;
 
+      // Self-heal legacy concatenated db value (e.g. "Home 110055") without touching shipping/COD rates
+      let syncedDbLocation = pickupConfig.dbValue;
+      if (
+        primary &&
+        typeof primary.pickup_location === "string" &&
+        primary.pickup_location.trim() &&
+        /\s+\d{6}$/.test(pickupConfig.dbValue)
+      ) {
+        const cleanPrimaryName = primary.pickup_location.trim();
+        const cleanPrimaryPin = String(primary.pin_code || configuredPickupPin || "110055").trim();
+        await service.from("store_settings").upsert(
+          [
+            {
+              setting_key: "shiprocket_pickup_location",
+              setting_value: cleanPrimaryName,
+              is_public: false,
+              updated_at: new Date().toISOString(),
+            },
+            {
+              setting_key: "shiprocket_pickup_pincode",
+              setting_value: cleanPrimaryPin,
+              is_public: false,
+              updated_at: new Date().toISOString(),
+            },
+          ],
+          { onConflict: "setting_key" }
+        );
+        syncedDbLocation = cleanPrimaryName;
+      }
+
       return reply({
-        configured_pickup_location: configuredPickup || null,
-        matches_registered: Boolean(matched),
+        configured_pickup_location: pickupConfig.effective || null,
+        secret_pickup_location: pickupConfig.secretValue || null,
+        db_pickup_location: syncedDbLocation || null,
+        requested_pickup_location: requestedPickup || null,
+        configured_pickup_pincode: configuredPickupPin,
+        matches_registered: Boolean(matched) && Boolean(secretMatched),
+        requested_matches_registered: Boolean(matched),
+        secret_matches_registered: Boolean(secretMatched),
         primary_pickup: primary
           ? {
               pickup_location: primary.pickup_location,
@@ -122,6 +166,7 @@ Deno.serve(async (request) => {
               city: primary.city,
               state: primary.state,
               address: primary.address,
+              address_2: primary.address_2 || "",
               name: primary.name,
               phone_verified: primary.phone_verified,
               status: primary.status,
@@ -133,6 +178,7 @@ Deno.serve(async (request) => {
           pin_code: p.pin_code,
           city: p.city,
           state: p.state,
+          address: p.address,
           is_primary: Number(p.is_primary_location) === 1 || p.is_primary_location === true,
           status: p.status,
         })),
