@@ -11,11 +11,13 @@ import {
   X,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured, extractEdgeFunctionError } from '../lib/supabase';
+import { usePageMeta } from '../lib/seo';
 import { formatINR } from '../data';
 import Breadcrumbs from '../components/ui';
 import Button from '../components/Button';
 
 export default function OrdersPage() {
+  usePageMeta('My Orders & Tracking | VJ Collection', 'Track live Shiprocket dispatches, view order details, or submit return requests at VJ Collection.');
   const [orders, setOrders] = useState<any[]>([]);
   const [returnRequests, setReturnRequests] = useState<any[]>([]);
   const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null);

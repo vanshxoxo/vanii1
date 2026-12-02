@@ -1,6 +1,12 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, isAllowedOrigin } from "../_shared/cors.ts";
-import { autoDispatchShiprocketOrder } from "../_shared/shiprocket.ts";
+import {
+  ShiprocketProvider,
+  asRecord,
+  autoDispatchShiprocketOrder,
+  normalizeIndianPhone,
+  resolvePickupPincode,
+} from "../_shared/shiprocket.ts";
 
 const json = (body: unknown, status = 200, origin: string | null = null) =>
   new Response(JSON.stringify(body), {
@@ -13,11 +19,45 @@ Deno.serve(async (request) => {
   const reply = (body: unknown, status = 200) => json(body, status, origin);
   if (!isAllowedOrigin(origin)) return reply({ error: "Origin is not allowed." }, 403);
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(origin) });
-  if (request.method !== "POST") return reply({ error: "Method not allowed" }, 405);
 
   const url = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+  const keyId = Deno.env.get("RAZORPAY_KEY_ID");
+  const keySecret = Deno.env.get("RAZORPAY_KEY_SECRET");
+  const webhookSecret = Deno.env.get("RAZORPAY_WEBHOOK_SECRET");
+  const mode = (Deno.env.get("PAYMENTS_MODE") || "test").toLowerCase();
+  const liveEnabled = Deno.env.get("PAYMENTS_LIVE_ENABLED") === "true";
+  const liveWebhookVerified = Deno.env.get("PAYMENTS_LIVE_WEBHOOK_VERIFIED") === "true";
+
+  // Safe non-secret integration status probe (used by Admin Integration Health)
+  if (request.method === "GET") {
+    const credentialsConfigured = Boolean(keyId && keySecret && webhookSecret);
+    const liveReady =
+      mode === "live" &&
+      Boolean(keyId?.startsWith("rzp_live_")) &&
+      liveEnabled &&
+      liveWebhookVerified &&
+      credentialsConfigured;
+    const testReady = mode === "test" && Boolean(keyId?.startsWith("rzp_test_")) && credentialsConfigured;
+    return reply({
+      service: "checkout",
+      mode,
+      credentials_configured: credentialsConfigured,
+      key_prefix: keyId ? keyId.slice(0, 8) : null,
+      live_enabled: liveEnabled,
+      live_webhook_verified: liveWebhookVerified,
+      checkout_locked: !liveReady && !testReady,
+      shiprocket_configured: Boolean(
+        Deno.env.get("SHIPROCKET_EMAIL") &&
+          Deno.env.get("SHIPROCKET_PASSWORD") &&
+          Deno.env.get("SHIPROCKET_PICKUP_LOCATION")
+      ),
+    });
+  }
+
+  if (request.method !== "POST") return reply({ error: "Method not allowed" }, 405);
   if (!url || !anonKey || !serviceKey) {
     return reply({ error: "Checkout service is not configured." }, 503);
   }
@@ -29,16 +69,47 @@ Deno.serve(async (request) => {
     global: { headers: { Authorization: authorization } },
     auth: { persistSession: false },
   });
-  const { data: { user }, error: userError } = await userClient.auth.getUser();
+  const {
+    data: { user },
+    error: userError,
+  } = await userClient.auth.getUser();
   if (userError || !user) return reply({ error: "Your session has expired. Sign in again." }, 401);
 
   const service = createClient(url, serviceKey, { auth: { persistSession: false } });
 
-  let body: { method?: string; address?: Record<string, unknown>; idempotency_key?: string };
+  let body: {
+    action?: string;
+    method?: string;
+    address?: Record<string, unknown>;
+    idempotency_key?: string;
+    courier_id?: number | string;
+  };
   try {
     body = await request.json();
   } catch {
     return reply({ error: "Invalid request body." }, 400);
+  }
+
+  // Optional Admin maintenance action: trigger expire_stale_payment_orders() on demand
+  if (body.action === "cleanup_expired") {
+    const { data: roles } = await service
+      .from("admin_roles")
+      .select("role")
+      .eq("user_id", user.id)
+      .in("role", ["owner", "admin", "order_manager", "catalog_manager"]);
+    if (!roles?.length) {
+      return reply({ error: "Staff permission required to expire stale reservations." }, 403);
+    }
+    const { data: releasedCount, error: cleanupErr } = await service.rpc("expire_stale_payment_orders");
+    if (cleanupErr) return reply({ error: cleanupErr.message }, 500);
+    return reply({ expired_orders_cancelled: Number(releasedCount || 0) });
+  }
+
+  // Non-blocking opportunistic cleanup of expired 30-minute pending orders before reserving stock
+  try {
+    await service.rpc("expire_stale_payment_orders");
+  } catch {
+    // Do not block checkout if cleanup fails transiently
   }
 
   const method = body.method;
@@ -55,10 +126,82 @@ Deno.serve(async (request) => {
     return reply({ error: "Delivery address and idempotency key are required." }, 400);
   }
 
+  // Validate full Indian delivery address cleanly
+  const recipientName = String(address.recipient_name || "").trim();
+  const normalizedPhone = normalizeIndianPhone(address.phone);
+  const addressLine1 = String(address.address_line_1 || "").trim();
+  const city = String(address.city || "").trim();
+  const state = String(address.state || "").trim();
+  const postalCode = String(address.postal_code || "").trim();
+
+  if (recipientName.length < 2 || addressLine1.length < 5 || city.length < 2 || state.length < 2) {
+    return reply({ error: "Complete recipient name, street address, city, and state are required." }, 400);
+  }
+  if (!/^[6-9]\d{9}$/.test(normalizedPhone) && normalizedPhone.length !== 10) {
+    return reply({ error: "A valid 10-digit Indian mobile number is required for courier delivery." }, 400);
+  }
+  if (!/^\d{6}$/.test(postalCode)) {
+    return reply({ error: "A valid 6-digit Indian delivery PIN code is required." }, 400);
+  }
+
+  // Mandatory live Shiprocket serviceability check before order/payment creation
+  const srEmail = Deno.env.get("SHIPROCKET_EMAIL")?.trim() || "";
+  const srPassword = Deno.env.get("SHIPROCKET_PASSWORD")?.trim() || "";
+  if (!srEmail || !srPassword) {
+    return reply({ error: "Courier serviceability check unavailable: Shiprocket credentials not configured." }, 503);
+  }
+
+  let verifiedCourier: Record<string, unknown> | null = null;
+  try {
+    const pickupPin = await resolvePickupPincode(service);
+    const provider = new ShiprocketProvider(srEmail, srPassword);
+    const serviceability = await provider.checkServiceability(pickupPin, postalCode, 0.5, method === "cod");
+    if (!serviceability.serviceable || serviceability.couriers.length === 0) {
+      return reply(
+        { error: `PIN ${postalCode} is currently unserviceable by Shiprocket courier partners.` },
+        400
+      );
+    }
+    const requestedCourierId = body.courier_id ?? asRecord(address.selected_courier).id;
+    const matchedCourier =
+      requestedCourierId != null && String(requestedCourierId).trim() !== ""
+        ? serviceability.couriers.find((c) => String(c.id) === String(requestedCourierId))
+        : null;
+    if (requestedCourierId != null && String(requestedCourierId).trim() !== "" && !matchedCourier) {
+      return reply(
+        { error: "Selected courier is unavailable for this PIN code. Re-check delivery serviceability." },
+        400
+      );
+    }
+    verifiedCourier = matchedCourier || serviceability.recommended_courier || serviceability.couriers[0];
+  } catch (err: unknown) {
+    return reply(
+      {
+        error:
+          err instanceof Error
+            ? `Courier serviceability check failed: ${err.message}`
+            : "Could not verify delivery serviceability.",
+      },
+      502
+    );
+  }
+
+  const enrichedAddress: Record<string, unknown> = {
+    ...address,
+    recipient_name: recipientName,
+    phone: normalizedPhone,
+    address_line_1: addressLine1,
+    city,
+    state,
+    postal_code: postalCode,
+    country_code: "IN",
+    selected_courier: verifiedCourier,
+  };
+
   // 1. CASH ON DELIVERY (COD)
   if (method === "cod") {
     const { data: orderId, error: orderError } = await userClient.rpc("place_cod_order", {
-      p_address: address,
+      p_address: enrichedAddress,
       p_idempotency_key: key,
     });
     if (orderError) return reply({ error: orderError.message }, 400);
@@ -73,21 +216,26 @@ Deno.serve(async (request) => {
       return reply({ error: "Order was created but confirmation details could not be loaded." }, 500);
     }
 
-    // Insert order placement notification (non-blocking)
     try {
       await service.from("customer_notifications").insert({
         customer_id: user.id,
         order_id: order.id,
         event_type: "order_placed",
         title: "Order Placed Successfully",
-        message: `Your COD order #${order.order_number} for ₹${Number(order.total).toLocaleString('en-IN')} has been placed. Payment is due on delivery.`,
-        metadata: { order_number: order.order_number, payment_method: "cod", total: order.total }
+        message: `Your COD order #${order.order_number} for ₹${Number(order.total).toLocaleString(
+          "en-IN"
+        )} has been placed. Payment is due on delivery.`,
+        metadata: {
+          order_number: order.order_number,
+          payment_method: "cod",
+          total: order.total,
+          courier: verifiedCourier?.name || null,
+        },
       });
     } catch {
       // Non-blocking notification insert
     }
 
-    // Non-blocking auto shipment creation for confirmed COD order
     await autoDispatchShiprocketOrder(service, order.id);
 
     return reply({
@@ -95,15 +243,12 @@ Deno.serve(async (request) => {
       order_number: order.order_number,
       status: order.status,
       payment_method: order.payment_method,
+      selected_courier: verifiedCourier,
     });
   }
 
   // 2. PREPAID ONLINE CHECKOUT (RAZORPAY)
   if (method !== "razorpay") return reply({ error: "Choose a supported payment method." }, 400);
-
-  const mode = (Deno.env.get("PAYMENTS_MODE") || "test").toLowerCase();
-  const keyId = Deno.env.get("RAZORPAY_KEY_ID");
-  const keySecret = Deno.env.get("RAZORPAY_KEY_SECRET");
 
   if (!keyId || !keySecret) {
     return reply(
@@ -113,11 +258,7 @@ Deno.serve(async (request) => {
   }
 
   if (mode === "live") {
-    if (
-      !keyId.startsWith("rzp_live_") ||
-      Deno.env.get("PAYMENTS_LIVE_ENABLED") !== "true" ||
-      Deno.env.get("PAYMENTS_LIVE_WEBHOOK_VERIFIED") !== "true"
-    ) {
+    if (!keyId.startsWith("rzp_live_") || !liveEnabled || !liveWebhookVerified) {
       return reply(
         { error: "Live payments are locked until production credentials and webhook are verified." },
         503
@@ -136,7 +277,7 @@ Deno.serve(async (request) => {
 
   // Create or retrieve existing order for this idempotency key
   const { data: orderId, error: orderError } = await userClient.rpc("place_order_from_active_cart", {
-    p_address: address,
+    p_address: enrichedAddress,
     p_idempotency_key: key,
   });
   if (orderError) return reply({ error: orderError.message }, 400);
@@ -169,7 +310,6 @@ Deno.serve(async (request) => {
     if (claimError) return reply({ error: "Could not safely start payment. Retry shortly." }, 503);
 
     if (!claimed) {
-      // Another worker claimed creation; wait briefly for order ID
       for (let attempt = 0; attempt < 8; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 500));
         const { data: current } = await service
@@ -206,14 +346,14 @@ Deno.serve(async (request) => {
               vj_collection_order_id: order.id,
               order_number: String(order.order_number),
               customer_email: order.customer_email_snapshot || "",
+              courier_id: verifiedCourier?.id ? String(verifiedCourier.id) : "",
             },
           }),
         });
       } catch {
         return reply(
           {
-            error:
-              "Razorpay gateway response was interrupted. The order is safely held; retry payment shortly.",
+            error: "Razorpay gateway response was interrupted. The order is safely held; retry payment shortly.",
           },
           503
         );
@@ -258,8 +398,7 @@ Deno.serve(async (request) => {
       if (saveError) {
         return reply(
           {
-            error:
-              "Razorpay order created but reference could not be saved. Contact support before retrying.",
+            error: "Razorpay order created but reference could not be saved. Contact support before retrying.",
           },
           500
         );
@@ -274,5 +413,6 @@ Deno.serve(async (request) => {
     key_id: keyId,
     amount: Math.round(Number(order.total) * 100),
     currency: order.currency || "INR",
+    selected_courier: verifiedCourier,
   });
 });

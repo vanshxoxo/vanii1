@@ -91,6 +91,7 @@ Deno.serve(async (request) => {
       id: string;
       order_id: string;
       status: string;
+      raw_status: string | null;
       awb_code: string | null;
       courier_name: string | null;
     } | null = null;
@@ -98,7 +99,7 @@ Deno.serve(async (request) => {
     if (awb) {
       const { data, error } = await db
         .from("shipments")
-        .select("id,order_id,status,awb_code,courier_name")
+        .select("id,order_id,status,raw_status,awb_code,courier_name")
         .eq("provider", "shiprocket")
         .eq("awb_code", awb)
         .maybeSingle();
@@ -109,7 +110,7 @@ Deno.serve(async (request) => {
     if (!shipment && srShipmentId) {
       const { data, error } = await db
         .from("shipments")
-        .select("id,order_id,status,awb_code,courier_name")
+        .select("id,order_id,status,raw_status,awb_code,courier_name")
         .eq("provider", "shiprocket")
         .eq("shipment_id", srShipmentId)
         .maybeSingle();
@@ -120,7 +121,7 @@ Deno.serve(async (request) => {
     if (!shipment && srOrderId) {
       const { data, error } = await db
         .from("shipments")
-        .select("id,order_id,status,awb_code,courier_name")
+        .select("id,order_id,status,raw_status,awb_code,courier_name")
         .eq("provider", "shiprocket")
         .eq("provider_order_id", srOrderId)
         .maybeSingle();
@@ -133,6 +134,15 @@ Deno.serve(async (request) => {
     }
 
     const nextStatus = mapShiprocketStatus(rawStatus, statusId as number | string | null);
+    const normalizedRawStatus = rawStatus || String(statusId || nextStatus);
+
+    // Idempotent duplicate webhook short-circuit when shipment already reflects this exact status
+    if (
+      shipment.status === nextStatus &&
+      (shipment.raw_status || "").toLowerCase() === normalizedRawStatus.toLowerCase()
+    ) {
+      return json({ received: true, matched: true, duplicate: true, status: nextStatus }, 200);
+    }
     const resolvedAwb = awb || shipment.awb_code || null;
     const courierName = String(body.courier_name || shipment.courier_name || "").trim() || null;
 

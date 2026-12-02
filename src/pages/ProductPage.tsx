@@ -13,6 +13,8 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { formatINR } from '../data';
+import { usePublicStoreSettings } from '../lib/storeSettings';
+import { usePageMeta } from '../lib/seo';
 import { useCatalog } from '../lib/catalog';
 import { useStore } from '../useStore';
 import type { Department } from '../types';
@@ -38,6 +40,12 @@ export default function ProductPage() {
   const [openSection, setOpenSection] = useState<string | null>('description');
   const [addedFeedback, setAddedFeedback] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const { freeShippingThreshold } = usePublicStoreSettings();
+
+  usePageMeta(
+    product ? `${product.name} | VJ Collection` : 'Product Details | VJ Collection',
+    product?.description ? product.description.slice(0, 155) : 'Explore curated creations at VJ Collection.'
+  );
 
   useEffect(() => {
     setMounted(true);
@@ -159,7 +167,22 @@ export default function ProductPage() {
 
         <div className="mt-8 grid lg:grid-cols-12 gap-10 lg:gap-14">
           {/* Left: Gallery Column */}
-          <div className="lg:col-span-7 flex flex-col-reverse sm:flex-row gap-4" style={fadeInStyle(0)}>
+          <div
+            className="lg:col-span-7 flex flex-col-reverse sm:flex-row gap-4 focus:outline-none"
+            style={fadeInStyle(0)}
+            tabIndex={0}
+            aria-label="Product gallery — use Left and Right arrow keys to browse images"
+            onKeyDown={(e) => {
+              if (product.images.length <= 1) return;
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setActiveImage((i) => (i + 1) % product.images.length);
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setActiveImage((i) => (i - 1 + product.images.length) % product.images.length);
+              }
+            }}
+          >
             {/* Thumbnails */}
             {product.images.length > 1 && (
               <div className="flex sm:flex-col gap-2.5 overflow-x-auto no-scrollbar sm:overflow-visible shrink-0">
@@ -249,7 +272,7 @@ export default function ProductPage() {
                   </>
                 )}
               </div>
-              <p className="mt-1 text-xs text-espresso-light">Inclusive of all taxes &middot; Complimentary insured shipping above ₹1,999</p>
+              <p className="mt-1 text-xs text-espresso-light">Inclusive of all taxes &middot; Complimentary insured shipping above {formatINR(freeShippingThreshold)}</p>
 
               {/* Real Availability Indicator */}
               <div className="mt-3 flex items-center gap-2">
@@ -419,7 +442,7 @@ export default function ProductPage() {
             <div className="rounded-2xl bg-white p-4 border border-espresso/10 space-y-2.5 text-xs text-espresso-soft shadow-xs">
               <div className="flex items-center gap-2.5">
                 <Truck size={15} className="text-forest shrink-0" />
-                <span>Complimentary Pan-India Insured Dispatch on orders above ₹1,999.</span>
+                <span>Complimentary Pan-India Insured Dispatch on orders above {formatINR(freeShippingThreshold)}.</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <ShieldCheck size={15} className="text-forest shrink-0" />

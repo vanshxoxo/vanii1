@@ -1,4 +1,8 @@
 import { useEffect, useState, useMemo } from 'react';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { usePublicStoreSettings } from '../lib/storeSettings';
+import { usePageMeta } from '../lib/seo';
+import { formatINR } from '../data';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -25,6 +29,11 @@ const vjEditorial = '/images/editorial/vj/';
 const kidsEditorial = '/images/editorial/version-b/';
 
 export default function HomePage() {
+  usePageMeta(
+    'VJ Collection | Heirloom Indian Jewels, Handloom Suits, Home & Childrenswear',
+    'Shop VJ Collection: authentic gold-plated Indian jewellery, unstitched handloom suits, sanctuary home textiles, and Little Loom artisanal childrenswear.'
+  );
+  const { freeShippingThreshold } = usePublicStoreSettings();
   const { addToCart } = useStore();
   const { products, hero, loading: catalogLoading } = useCatalog();
   const [mounted, setMounted] = useState(false);
@@ -32,6 +41,8 @@ export default function HomePage() {
   const [selectedFabricTab, setSelectedFabricTab] = useState<'cotton' | 'silk' | 'banarasi' | 'organza' | 'wool'>('silk');
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterSubscribed, setNewsletterSubscribed] = useState(false);
+  const [newsletterSaving, setNewsletterSaving] = useState(false);
+  const [newsletterError, setNewsletterError] = useState('');
 
   useEffect(() => setMounted(true), []);
 
@@ -62,11 +73,32 @@ export default function HomePage() {
     });
   };
 
-  const handleNewsletterSubmit = (e: React.FormEvent) => {
+  const handleNewsletterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newsletterEmail.trim()) {
+    const normalizedEmail = newsletterEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setNewsletterError('Please enter a valid email address.');
+      return;
+    }
+    if (!supabase || !isSupabaseConfigured) {
+      setNewsletterError('Newsletter signup is currently unavailable.');
+      return;
+    }
+    setNewsletterSaving(true);
+    setNewsletterError('');
+    try {
+      const { error: subscribeError } = await supabase.from('newsletter_subscribers').upsert(
+        { email: normalizedEmail, status: 'pending', consented_at: new Date().toISOString() },
+        { onConflict: 'email', ignoreDuplicates: true }
+      );
+      if (subscribeError) {
+        setNewsletterError(subscribeError.message || 'Unable to subscribe right now. Please try again.');
+        return;
+      }
       setNewsletterSubscribed(true);
       setNewsletterEmail('');
+    } finally {
+      setNewsletterSaving(false);
     }
   };
 
@@ -130,7 +162,7 @@ export default function HomePage() {
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="font-serif text-base text-espresso font-medium">Insured Dispatch</span>
-                  <span className="text-[11px]">Complimentary Above ₹1,999</span>
+                  <span className="text-[11px]">Complimentary Above {formatINR(freeShippingThreshold)}</span>
                 </div>
               </div>
             </div>
@@ -870,7 +902,7 @@ export default function HomePage() {
               <div>
                 <h4 className="font-serif text-base font-medium text-espresso">Insured Pan-India Delivery</h4>
                 <p className="mt-1 text-xs text-espresso-soft leading-relaxed">
-                  Complimentary tracked and insured dispatch on all orders above ₹1,999 across India.
+                  Complimentary tracked and insured dispatch on all orders above {formatINR(freeShippingThreshold)} across India.
                 </p>
               </div>
             </div>
@@ -932,19 +964,30 @@ export default function HomePage() {
               Thank you for subscribing to the VJ Collection Journal. We look forward to sharing our finest edits with you.
             </div>
           ) : (
-            <form onSubmit={handleNewsletterSubmit} className="mt-6 flex flex-col sm:flex-row gap-2.5 max-w-md mx-auto">
-              <input
-                type="email"
-                required
-                value={newsletterEmail}
-                onChange={(e) => setNewsletterEmail(e.target.value)}
-                placeholder="Enter your email address"
-                className="flex-1 px-4 py-3 rounded-full border border-espresso/20 bg-white text-xs text-espresso outline-none focus:border-espresso transition-colors placeholder:text-espresso-light"
-              />
-              <Button type="submit" variant="forest" size="md">
-                Subscribe
-              </Button>
-            </form>
+            <>
+              <form onSubmit={handleNewsletterSubmit} className="mt-6 flex flex-col sm:flex-row gap-2.5 max-w-md mx-auto">
+                <input
+                  type="email"
+                  required
+                  value={newsletterEmail}
+                  onChange={(e) => {
+                    setNewsletterEmail(e.target.value);
+                    if (newsletterError) setNewsletterError('');
+                  }}
+                  placeholder="Enter your email address"
+                  disabled={newsletterSaving}
+                  className="flex-1 px-4 py-3 rounded-full border border-espresso/20 bg-white text-xs text-espresso outline-none focus:border-espresso transition-colors placeholder:text-espresso-light disabled:opacity-60"
+                />
+                <Button type="submit" variant="forest" size="md" disabled={newsletterSaving}>
+                  {newsletterSaving ? 'Subscribing…' : 'Subscribe'}
+                </Button>
+              </form>
+              {newsletterError && (
+                <p role="alert" className="mt-2.5 text-xs font-medium text-terracotta">
+                  {newsletterError}
+                </p>
+              )}
+            </>
           )}
         </div>
       </section>

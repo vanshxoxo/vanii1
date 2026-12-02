@@ -18,6 +18,7 @@ import ProductCard from '../components/ProductCard';
 import Breadcrumbs from '../components/ui';
 import Button from '../components/Button';
 import { useStore } from '../useStore';
+import { usePageMeta } from '../lib/seo';
 import {
   resolveLaunchAge,
   resolveLaunchCategory,
@@ -29,6 +30,10 @@ import {
 type SortOption = 'featured' | 'price-low' | 'price-high' | 'newest';
 
 export default function ShopPage() {
+  usePageMeta(
+    'Shop Catalogue | VJ Collection',
+    'Browse VJ Collection across Indian Heirloom Jewellery, Unstitched Handloom Suits, Sanctuary Home Living, and Little Loom Childrenswear.'
+  );
   const [searchParams, setSearchParams] = useSearchParams();
   const { addToCart } = useStore();
   const [showFilters, setShowFilters] = useState(false);

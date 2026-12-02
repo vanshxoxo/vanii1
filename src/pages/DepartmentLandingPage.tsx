@@ -11,6 +11,9 @@ import {
   Baby,
 } from 'lucide-react';
 import { useCatalog } from '../lib/catalog';
+import { usePublicStoreSettings } from '../lib/storeSettings';
+import { usePageMeta } from '../lib/seo';
+import { formatINR } from '../data';
 import type { Department } from '../types';
 import ProductCard from '../components/ProductCard';
 import Breadcrumbs from '../components/ui';
@@ -33,6 +36,8 @@ export default function DepartmentLandingPage({ departmentId: propDeptId }: Depa
   const { departmentId: paramDeptId } = useParams<{ departmentId: string }>();
   const canonicalId = getCanonicalDepartmentId(propDeptId || paramDeptId);
   const deptInfo = (canonicalId ? departments.find((d) => d.id === canonicalId) : resolveDepartment(propDeptId || paramDeptId)) || departments[0];
+  usePageMeta(`${deptInfo.brand} | VJ Collection`, deptInfo.heroSubheading);
+  const { freeShippingThreshold } = usePublicStoreSettings();
 
   const { products, loading: catalogLoading } = useCatalog();
 
@@ -333,7 +338,7 @@ export default function DepartmentLandingPage({ departmentId: propDeptId }: Depa
               <Truck size={20} className="text-forest shrink-0" />
               <div>
                 <h4 className="font-serif text-sm font-medium text-espresso">Complimentary Shipping</h4>
-                <p className="text-[11px] text-espresso-soft">Insured Pan-India delivery on orders above ₹1,999</p>
+                <p className="text-[11px] text-espresso-soft">Insured Pan-India delivery on orders above {formatINR(freeShippingThreshold)}</p>
               </div>
             </div>
             <div className="flex items-center gap-3.5 justify-center sm:justify-start">

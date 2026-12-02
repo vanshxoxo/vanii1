@@ -20,6 +20,7 @@ import {
 import Button from '../components/Button';
 import Breadcrumbs from '../components/ui';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { usePageMeta } from '../lib/seo';
 import { formatINR } from '../data';
 
 interface CustomerProfile {
@@ -65,6 +66,7 @@ type Mode = 'login' | 'register' | 'reset';
 type DashboardTab = 'overview' | 'orders' | 'addresses' | 'profile' | 'security';
 
 export default function AccountPage() {
+  usePageMeta('My Account | VJ Collection', 'Manage your VJ Collection profile, saved Indian delivery addresses, and order history.');
   const navigate = useNavigate();
 
   // Auth & Session state

@@ -9,6 +9,7 @@ import {
   Save,
 } from 'lucide-react';
 import { supabase, extractEdgeFunctionError } from '../../lib/supabase';
+import { invalidatePublicStoreSettingsCache } from '../../lib/storeSettings';
 
 interface PaymentShippingSettingsViewProps {
   settings: any;
@@ -44,9 +45,19 @@ export default function PaymentShippingSettingsView({
     settings?.shiprocket_pickup_pincode ? String(settings.shiprocket_pickup_pincode) : '110055'
   );
   const [pickupCheckResult, setPickupCheckResult] = useState<any>(null);
+  const [gatewayHealth, setGatewayHealth] = useState<any>(null);
   const [isVerifyingPickup, setIsVerifyingPickup] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  React.useEffect(() => {
+    const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+    if (!supabaseUrl) return;
+    void fetch(`${supabaseUrl}/functions/v1/checkout`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setGatewayHealth(d))
+      .catch(() => setGatewayHealth(null));
+  }, []);
 
   React.useEffect(() => {
     setActiveTab(initialTab);
@@ -131,6 +142,7 @@ export default function PaymentShippingSettingsView({
         .from('store_settings')
         .upsert(rows, { onConflict: 'setting_key' });
       if (error) throw error;
+      invalidatePublicStoreSettingsCache();
       setFeedback({
         message: `Shipping settings saved (Pickup: "${cleanNickname}", Origin PIN: ${cleanPin}).`,
         type: 'success',
@@ -265,18 +277,36 @@ export default function PaymentShippingSettingsView({
                 </div>
               </div>
 
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                <span>HMAC Secured</span>
+              <span
+                className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold border ${
+                  gatewayHealth && !gatewayHealth.checkout_locked
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>
+                  {!gatewayHealth
+                    ? 'Checking Gateway…'
+                    : gatewayHealth.checkout_locked
+                    ? `Locked (${gatewayHealth.mode || 'protected'})`
+                    : `${gatewayHealth.mode} Verified & Active`}
+                </span>
               </span>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4 text-xs">
               <div className="p-4 rounded-2xl bg-[#FAF7F0] border border-[#E8E2D9] space-y-1.5">
                 <span className="text-[10px] uppercase font-bold text-ink-muted block">Active Environment</span>
-                <span className="font-semibold text-ink text-sm block">Preview Mode (Test API Active)</span>
+                <span className="font-semibold text-ink text-sm block">
+                  {!gatewayHealth
+                    ? 'Probing Edge Function…'
+                    : gatewayHealth.checkout_locked
+                    ? `Protected / Locked (${gatewayHealth.mode || 'test'} mode)`
+                    : `${gatewayHealth.mode} Checkout Active (${gatewayHealth.key_prefix || 'rzp'}…)`}
+                </span>
                 <p className="text-ink-muted leading-relaxed">
-                  Real payment card details are never exposed to the browser. Keys are managed securely via Supabase Edge Function secrets.
+                  Credentials stored server-side: {gatewayHealth?.credentials_configured ? 'Configured' : 'Check Supabase secrets'}. Live webhook verified flag: {gatewayHealth?.live_webhook_verified ? 'True' : 'False (Protected)'}.
                 </p>
               </div>
 

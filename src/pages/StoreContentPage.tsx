@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import Breadcrumbs from '../components/ui';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { usePageMeta } from '../lib/seo';
 import { Sparkles, Mail, Phone, MessageSquare } from 'lucide-react';
 
 type Faq = { id: string; category: string; question: string; answer_markdown: string };
 type Policy = { id: string; title: string; body_markdown: string; updated_at: string };
 
 export function FaqPage() {
+  usePageMeta('Frequently Asked Questions | VJ Collection', 'Answers to shipping, sizing, jewellery care, and return queries for VJ Collection.');
   const [rows, setRows] = useState<Faq[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -66,6 +68,7 @@ export function FaqPage() {
 }
 
 export function PolicyPage({ policyKey, label }: { policyKey: string; label: string }) {
+  usePageMeta(`${label} | VJ Collection`, `Read VJ Collection ${label.toLowerCase()} details.`);
   const [row, setRow] = useState<Policy | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -117,6 +120,7 @@ export function PolicyPage({ policyKey, label }: { policyKey: string; label: str
 }
 
 export function ContactPage() {
+  usePageMeta('Contact & Concierge | VJ Collection', 'Reach VJ Collection concierge by email, phone, or WhatsApp for order and product assistance.');
   const [details, setDetails] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
 
