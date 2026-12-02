@@ -496,9 +496,9 @@ export default function HomePage() {
               <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-linen text-espresso mb-4">
                 <Sparkles size={20} />
               </span>
-              <p className="font-serif text-2xl text-espresso font-light">New Assortment Underway</p>
+              <p className="font-serif text-2xl text-espresso font-light">Curating New Arrivals</p>
               <p className="mt-2 text-xs text-espresso-soft leading-relaxed">
-                Products for this department are being published through our verified intake workflow. Browse all active collections or explore our department showcases.
+                New artisanal pieces for this collection are arriving shortly. Explore our four signature departments or browse the full showcase.
               </p>
               <div className="mt-6 flex justify-center gap-3">
                 <Link to="/shop">
