@@ -26,7 +26,7 @@ Deno.serve(async (request) => {
   if (!body?.order_id || !Number.isSafeInteger(body.amount_paise) || Number(body.amount_paise) <= 0 || typeof body.idempotency_key !== "string" || body.idempotency_key.length < 16 || body.idempotency_key.length > 100) return reply({ error: "Order, positive amount in paise and idempotency key are required." }, 400);
 
   const mode = Deno.env.get("PAYMENTS_MODE");
-  const environment = Deno.env.get("SUPABASE_ENVIRONMENT");
+  const environment = Deno.env.get("APP_ENVIRONMENT") || Deno.env.get("SUPABASE_ENVIRONMENT");
   if (mode === "live") {
     if (environment !== "production" || !keyId.startsWith("rzp_live_") || Deno.env.get("PAYMENTS_LIVE_ENABLED") !== "true" || Deno.env.get("PAYMENTS_LIVE_WEBHOOK_VERIFIED") !== "true") return reply({ error: "Live refunds are locked until production credentials and the webhook are verified." }, 503);
   } else if (mode !== "test" || environment !== "preview" || !keyId.startsWith("rzp_test_")) return reply({ error: "Refunds require the correct test or production project configuration." }, 503);
