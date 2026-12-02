@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { useEffect } from 'react';
+import { usePageMeta } from './lib/seo';
 import { StoreProvider } from './store';
 import Header from './components/Header';
 import Footer from './components/Footer';
@@ -137,19 +138,26 @@ export default function App() {
 }
 
 function NotFoundPage() {
+  usePageMeta(
+    'Page Not Found | VJ Collection',
+    'The requested VJ Collection page was not found. Browse our four signature departments or return to the homepage.'
+  );
   return (
-    <section className="mx-auto flex min-h-[50vh] max-w-3xl flex-col items-center justify-center px-4 py-20 text-center">
-      <span className="text-xs font-semibold uppercase tracking-[0.25em] text-clay">VJ Collection</span>
+    <section className="mx-auto flex min-h-[55vh] max-w-3xl flex-col items-center justify-center px-4 py-20 text-center">
+      <span className="text-xs font-semibold uppercase tracking-[0.25em] text-clay">404 · VJ Collection</span>
       <h1 className="mt-3 font-serif text-3xl font-light text-charcoal sm:text-4xl">Page Not Found</h1>
       <p className="mt-3 max-w-md text-sm leading-6 text-charcoal-soft">
-        The destination you are looking for may have moved or been curated into a new department.
+        The destination you are looking for may have moved or been curated into another department.
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
-        <Link to="/shop" className="rounded-xl bg-charcoal px-6 py-3 text-xs font-semibold uppercase tracking-wider text-ivory hover:bg-charcoal/90">
-          Browse All Collections
-        </Link>
-        <Link to="/" className="rounded-xl border border-charcoal/20 px-6 py-3 text-xs font-semibold uppercase tracking-wider text-charcoal hover:bg-white">
+        <Link to="/" className="rounded-full bg-charcoal px-6 py-3 text-xs font-semibold uppercase tracking-wider text-ivory hover:bg-charcoal/90 transition-colors">
           Return to Homepage
+        </Link>
+        <Link to="/shop" className="rounded-full border border-charcoal/20 bg-white px-6 py-3 text-xs font-semibold uppercase tracking-wider text-charcoal hover:border-charcoal transition-colors">
+          Browse Storefront
+        </Link>
+        <Link to="/contact" className="rounded-full border border-charcoal/20 px-6 py-3 text-xs font-semibold uppercase tracking-wider text-charcoal hover:bg-white transition-colors">
+          Contact Concierge
         </Link>
       </div>
     </section>

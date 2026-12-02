@@ -56,14 +56,14 @@ export default function MobileNav() {
       <div className="absolute left-0 top-0 bottom-0 w-[88%] max-w-sm bg-[#F6F2E9] animate-slide-in-right flex flex-col shadow-2xl border-r border-espresso/15">
         {/* Drawer Header */}
         <div className="flex items-center justify-between px-6 h-18 border-b border-espresso/10 bg-white">
-          <div className="flex flex-col">
-            <span className="font-serif text-lg tracking-[0.2em] font-light text-espresso">
+          <Link to="/" onClick={closeMobileNav} className="flex flex-col group">
+            <span className="font-serif text-lg tracking-[0.2em] font-light text-espresso group-hover:text-forest transition-colors">
               VJ COLLECTION
             </span>
             <span className="text-[8px] uppercase tracking-[0.26em] text-espresso-light font-medium">
               Flagship Retail House
             </span>
-          </div>
+          </Link>
           <button
             onClick={closeMobileNav}
             aria-label="Close menu"
