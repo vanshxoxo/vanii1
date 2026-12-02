@@ -25,7 +25,7 @@ export default function AbandonedCheckoutsView({ orders }: AbandonedCheckoutsVie
         setCleanupFeedback(msg);
         return;
       }
-      const released = Number(data?.expired_count ?? 0);
+      const released = Number(data?.expired_orders_cancelled ?? data?.expired_count ?? 0);
       setCleanupFeedback(
         released > 0
           ? `Released ${released} expired pending-payment hold${released === 1 ? '' : 's'} back to stock. Refresh admin to update table.`
