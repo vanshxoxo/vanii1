@@ -26,14 +26,11 @@ export function normalizeIp(raw: string | null): string | null {
 }
 
 /**
- * Extracts client IP preferring proxy/edge headers over spoofable X-Forwarded-For left-most hops.
+ * Extracts client IP from edge/proxy headers, prioritizing the originating client hop.
  */
 export function extractClientIp(request: Request): string {
   const cfIp = normalizeIp(request.headers.get("cf-connecting-ip"));
   if (cfIp) return cfIp;
-
-  const realIp = normalizeIp(request.headers.get("x-real-ip"));
-  if (realIp) return realIp;
 
   const xff = request.headers.get("x-forwarded-for");
   if (xff) {
@@ -41,8 +38,14 @@ export function extractClientIp(request: Request): string {
       .split(",")
       .map((part) => normalizeIp(part))
       .filter((part): part is string => Boolean(part));
-    if (parts.length > 0) return parts[parts.length - 1];
+    if (parts.length > 0) return parts[0];
   }
+
+  const envoyIp = normalizeIp(request.headers.get("x-envoy-external-address"));
+  if (envoyIp) return envoyIp;
+
+  const realIp = normalizeIp(request.headers.get("x-real-ip"));
+  if (realIp) return realIp;
 
   return "unknown";
 }
