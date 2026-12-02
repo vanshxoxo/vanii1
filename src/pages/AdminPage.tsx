@@ -1282,7 +1282,7 @@ export default function AdminPage() {
     return (
       <AdminMessage
         title="Sign in required"
-        body="Sign in with an account granted an admin role to manage Little Loom."
+        body="Sign in with an account granted an admin role to manage VJ Collection."
         link
       />
     );
@@ -1290,7 +1290,7 @@ export default function AdminPage() {
     return (
       <AdminMessage
         title="Admin access required"
-        body="This account does not have a Little Loom admin role. Grant one from the Supabase SQL editor."
+        body="This account does not have a VJ Collection admin role. Grant one from the Supabase SQL editor."
       />
     );
 

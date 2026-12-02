@@ -4,10 +4,10 @@ import { useStore } from '../useStore';
 import { formatINR } from '../data';
 import { useEffect } from 'react';
 import Button from './Button';
-
-const FREE_SHIPPING_THRESHOLD = 1999;
+import { usePublicStoreSettings } from '../lib/storeSettings';
 
 export default function CartDrawer() {
+  const { freeShippingThreshold: FREE_SHIPPING_THRESHOLD } = usePublicStoreSettings();
   const { cart, isCartOpen, closeCart, updateCartQuantity, removeFromCart, cartTotal } = useStore();
 
   useEffect(() => {

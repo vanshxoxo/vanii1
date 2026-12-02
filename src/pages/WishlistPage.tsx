@@ -7,8 +7,10 @@ import ProductCard from '../components/ProductCard';
 import Button from '../components/Button';
 import Breadcrumbs from '../components/ui';
 import { departments } from '../data/storeNavigation';
+import { usePageMeta } from '../lib/seo';
 
 export default function WishlistPage() {
+  usePageMeta('Saved Wishlist | VJ Collection', 'Review your curated VJ Collection wishlist items and move favourites straight to your shopping bag.');
   const { products } = useCatalog();
   const { wishlist, addToCart } = useStore();
   const wishlistedProducts = products.filter((product) => wishlist.includes(product.id));

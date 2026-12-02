@@ -18,16 +18,15 @@ export function useCatalog(): CatalogResult {
     let cancelled = false;
     async function load() {
       const client = supabase!;
-      // Note: Omit direct column selection on 'department' in categories join to ensure compatibility with unmigrated DBs
       const [productResponse, categoryResponse, heroResponse, collectionResponse] = await Promise.all([
         client
           .from('products')
-          .select('*,product_variants(id,sku,size,colour,colour_hex,price_override),product_media(id,asset_id,variant_id,display_order,is_primary,alt_text,view_label,media_assets(provider,delivery_url,external_url,resource_type)),product_categories(categories:categories(id,kind,name,slug,display_order,image_asset:media_assets(provider,delivery_url,external_url,resource_type))),collection_products(collections:collections(slug))')
+          .select('*,product_variants(id,sku,size,colour,colour_hex,price_override),product_media(id,asset_id,variant_id,display_order,is_primary,alt_text,view_label,media_assets(provider,delivery_url,external_url,resource_type)),product_categories(categories:categories(id,kind,name,slug,department,display_order,image_asset:media_assets(provider,delivery_url,external_url,resource_type))),collection_products(collections:collections(slug))')
           .eq('status', 'published')
           .order('published_at', { ascending: false }),
         client
           .from('categories')
-          .select('id,kind,name,slug,description,display_order,image_asset:media_assets(provider,delivery_url,external_url,resource_type)')
+          .select('id,kind,name,slug,department,description,display_order,image_asset:media_assets(provider,delivery_url,external_url,resource_type)')
           .eq('is_active', true)
           .order('display_order'),
         client

@@ -1,40 +1,60 @@
-import { useState } from 'react';
-import { Mail, Phone, MessageSquare, Clock, Save, Check } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Mail, Phone, MessageSquare, Clock, Save, Check, AlertTriangle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { invalidatePublicStoreSettingsCache } from '../../lib/storeSettings';
 
 interface SupportViewProps {
   settings: Record<string, any>;
   onRefresh: () => Promise<void>;
 }
 
-export default function SupportView({ settings, onRefresh }: SupportViewProps) {
-  const currentSupport = settings['customer_support'] || {
-    email: 'care@littleloom.in',
-    phone: '+91 98765 43210',
-    whatsapp: '+91 98765 43210',
-    hours: 'Monday to Saturday, 10:00 AM – 6:00 PM IST',
-    response_sla: 'Within 2 to 4 business hours',
-  };
+const cleanStr = (val: unknown, fallback = '') =>
+  val != null ? String(val).replace(/^"|"$/g, '').trim() : fallback;
 
-  const [form, setForm] = useState(currentSupport);
+export default function SupportView({ settings, onRefresh }: SupportViewProps) {
+  const existingMeta = settings['customer_support'] || {};
+  const [form, setForm] = useState({
+    email: cleanStr(settings['support_email'], cleanStr(existingMeta.email, 'care@vjcollection.com')),
+    phone: cleanStr(settings['support_phone'], cleanStr(existingMeta.phone, '')),
+    whatsapp: cleanStr(settings['support_whatsapp'], cleanStr(existingMeta.whatsapp, '')),
+    hours: cleanStr(existingMeta.hours, 'Monday to Saturday, 10:00 AM – 6:00 PM IST'),
+    response_sla: cleanStr(existingMeta.response_sla, 'Within 2 to 4 business hours'),
+  });
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    const meta = settings['customer_support'] || {};
+    setForm({
+      email: cleanStr(settings['support_email'], cleanStr(meta.email, 'care@vjcollection.com')),
+      phone: cleanStr(settings['support_phone'], cleanStr(meta.phone, '')),
+      whatsapp: cleanStr(settings['support_whatsapp'], cleanStr(meta.whatsapp, '')),
+      hours: cleanStr(meta.hours, 'Monday to Saturday, 10:00 AM – 6:00 PM IST'),
+      response_sla: cleanStr(meta.response_sla, 'Within 2 to 4 business hours'),
+    });
+  }, [settings]);
 
   const saveSettings = async () => {
     if (!supabase) return;
     setIsSaving(true);
     setNotice('');
+    setErrorMsg('');
     try {
-      const { error } = await supabase.from('store_settings').upsert({
-        setting_key: 'customer_support',
-        setting_value: form,
-        updated_at: new Date().toISOString(),
-      });
+      const now = new Date().toISOString();
+      const rows = [
+        { setting_key: 'support_email', setting_value: form.email.trim(), is_public: true, updated_at: now },
+        { setting_key: 'support_phone', setting_value: form.phone.trim(), is_public: true, updated_at: now },
+        { setting_key: 'support_whatsapp', setting_value: form.whatsapp.trim(), is_public: true, updated_at: now },
+        { setting_key: 'customer_support', setting_value: form, is_public: false, updated_at: now },
+      ];
+      const { error } = await supabase.from('store_settings').upsert(rows, { onConflict: 'setting_key' });
       if (error) throw error;
-      setNotice('Customer support settings updated successfully!');
+      invalidatePublicStoreSettingsCache();
+      setNotice('Customer support channels updated and published to /contact!');
       await onRefresh();
     } catch (err: any) {
-      alert(`Error saving support details: ${err.message}`);
+      setErrorMsg(err.message || 'Failed to save support details.');
     } finally {
       setIsSaving(false);
     }
@@ -63,6 +83,12 @@ export default function SupportView({ settings, onRefresh }: SupportViewProps) {
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-xl flex items-center gap-2">
           <Check className="w-4 h-4 text-emerald-600" />
           <span>{notice}</span>
+        </div>
+      )}
+      {errorMsg && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-xl flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-rose-600" />
+          <span>{errorMsg}</span>
         </div>
       )}
 

@@ -1,13 +1,32 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Lock, ShoppingBag, ShieldCheck, Truck, CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
+import {
+  ArrowRight,
+  Lock,
+  ShoppingBag,
+  ShieldCheck,
+  Truck,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  MapPin,
+} from 'lucide-react';
 import { useStore } from '../useStore';
 import { formatINR } from '../data';
 import { supabase, extractEdgeFunctionError } from '../lib/supabase';
+import { usePublicStoreSettings } from '../lib/storeSettings';
+import { usePageMeta } from '../lib/seo';
 import Button from '../components/Button';
 import Breadcrumbs from '../components/ui';
 
 type PaymentMethod = 'razorpay' | 'cod';
+type CourierOption = {
+  id: number | string;
+  name: string;
+  estimated_delivery_days: string;
+  etd?: string | null;
+  rate: number;
+};
 type RazorpayResult = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
 type RazorpayFailure = {
   error?: {
@@ -39,48 +58,6 @@ declare global {
   }
 }
 
-async function createStandardOrder(amountPaise: number, receipt: string) {
-  const response = await fetch('/api/create-order', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      amount: amountPaise,
-      currency: 'INR',
-      receipt,
-    }),
-  });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || !payload?.order_id) {
-    throw new Error(payload?.error || 'Could not create Razorpay payment order.');
-  }
-  return {
-    razorpay_order_id: String(payload.order_id),
-    amount: Number(payload.amount),
-    currency: String(payload.currency || 'INR'),
-    key_id: payload.key_id ? String(payload.key_id) : undefined,
-    order_number: payload.receipt ? String(payload.receipt) : undefined,
-  };
-}
-
-async function verifyStandardPayment(result: RazorpayResult) {
-  const response = await fetch('/api/verify-payment', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(result),
-  });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || !payload?.verified) {
-    throw new Error(payload?.error || 'Payment signature verification failed.');
-  }
-  return payload as { verified: boolean; order_id: string; payment_id: string; status: string };
-}
-
-function isEdgeFunctionUnavailable(fnError: unknown): boolean {
-  if (!fnError || typeof fnError !== 'object') return false;
-  const err = fnError as { name?: string; context?: { status?: number } };
-  return err.name === 'FunctionsFetchError' || err.context?.status === 404;
-}
-
 const blankAddress = {
   recipient_name: '',
   phone: '',
@@ -110,49 +87,110 @@ function loadRazorpayScript() {
 }
 
 export default function CheckoutPage() {
+  usePageMeta(
+    'Secure Checkout — VJ Collection',
+    'Verified delivery serviceability, courier selection, and encrypted checkout at VJ Collection.'
+  );
+
   const { cart, cartTotal, clearCart } = useStore();
+  const storeSettings = usePublicStoreSettings();
+
   const [address, setAddress] = useState(blankAddress);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
   const [saveAddress, setSaveAddress] = useState(true);
   const [method, setMethod] = useState<PaymentMethod>('razorpay');
-  const [codEnabled, setCodEnabled] = useState(false);
-  const [codFee, setCodFee] = useState(0);
-  const [freeShippingThreshold, setFreeShippingThreshold] = useState(1490);
-  const [standardShippingFee, setStandardShippingFee] = useState(99);
   const [userEmail, setUserEmail] = useState('');
   const [busy, setBusy] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locationNote, setLocationNote] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [serviceability, setServiceability] = useState<any>(null);
+
+  // Fresh Shiprocket serviceability state — always cleared on PIN/method change
+  const [serviceability, setServiceability] = useState<{
+    checkedPincode: string;
+    checkedMethod: PaymentMethod;
+    serviceable: boolean;
+    couriers: CourierOption[];
+    recommended_courier: CourierOption | null;
+    error?: string;
+  } | null>(null);
+  const [selectedCourierId, setSelectedCourierId] = useState<string>('');
   const [checkingServiceability, setCheckingServiceability] = useState(false);
 
-  // Live Carrier Serviceability Check
+  const codEnabled = storeSettings.codEnabled;
+  const codFee = storeSettings.codSurcharge;
+  const freeShippingThreshold = storeSettings.freeShippingThreshold;
+  const standardShippingFee = storeSettings.standardShippingFee;
+
   useEffect(() => {
-    if (!supabase || !/^\d{6}$/.test(address.postal_code.trim())) {
-      setServiceability(null);
+    if (!codEnabled && method === 'cod') {
+      setMethod('razorpay');
+    }
+  }, [codEnabled, method]);
+
+  const fetchLiveServiceability = async (pin: string, targetMethod: PaymentMethod) => {
+    if (!supabase) {
+      return {
+        checkedPincode: pin,
+        checkedMethod: targetMethod,
+        serviceable: false,
+        couriers: [] as CourierOption[],
+        recommended_courier: null,
+        error: 'Shipping gateway requires backend configuration.',
+      };
+    }
+    const { data, error: sErr } = await supabase.functions.invoke('shiprocket', {
+      body: {
+        action: 'serviceability',
+        pincode: pin,
+        cod: targetMethod === 'cod',
+      },
+    });
+    if (sErr || data?.error) {
+      const msg = data?.error || (await extractEdgeFunctionError(sErr, 'Could not verify PIN serviceability.'));
+      return {
+        checkedPincode: pin,
+        checkedMethod: targetMethod,
+        serviceable: false,
+        couriers: [] as CourierOption[],
+        recommended_courier: null,
+        error: msg,
+      };
+    }
+    const couriers: CourierOption[] = Array.isArray(data?.couriers) ? data.couriers : [];
+    const recommended: CourierOption | null = data?.recommended_courier || couriers[0] || null;
+    return {
+      checkedPincode: pin,
+      checkedMethod: targetMethod,
+      serviceable: Boolean(data?.serviceable && couriers.length > 0),
+      couriers,
+      recommended_courier: recommended,
+      error: !data?.serviceable ? `PIN ${pin} is currently not serviceable by Shiprocket couriers.` : undefined,
+    };
+  };
+
+  // Live Carrier Serviceability Check on valid 6-digit PIN or payment method switch
+  useEffect(() => {
+    const cleanPin = address.postal_code.trim();
+    setServiceability(null);
+    setSelectedCourierId('');
+
+    if (!/^\d{6}$/.test(cleanPin)) {
+      setCheckingServiceability(false);
       return;
     }
+
     let alive = true;
     setCheckingServiceability(true);
     const timer = setTimeout(async () => {
-      try {
-        const { data, error: sErr } = await supabase!.functions.invoke('shiprocket', {
-          body: {
-            action: 'serviceability',
-            pincode: address.postal_code.trim(),
-            cod: method === 'cod',
-          },
-        });
-        if (alive && !sErr && data) {
-          setServiceability(data);
-        }
-      } catch {
-        // silent fallback
-      } finally {
-        if (alive) setCheckingServiceability(false);
-      }
-    }, 500);
+      const res = await fetchLiveServiceability(cleanPin, method);
+      if (!alive) return;
+      setServiceability(res);
+      setSelectedCourierId(res.recommended_courier?.id != null ? String(res.recommended_courier.id) : '');
+      setCheckingServiceability(false);
+    }, 450);
 
     return () => {
       alive = false;
@@ -162,43 +200,108 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (!supabase || cart.length === 0) return;
-    void Promise.all([
-      supabase.auth.getUser().then(async ({ data }) => {
-        setUserEmail(data.user?.email || '');
-        if (!data.user) return;
-        const { data: addresses } = await supabase!
-          .from('customer_addresses')
-          .select('id,label,recipient_name,phone,address_line_1,address_line_2,city,state,postal_code,country_code,is_default')
-          .eq('customer_id', data.user.id)
-          .order('is_default', { ascending: false })
-          .order('created_at', { ascending: false });
-        const rows = (addresses || []) as SavedAddress[];
-        setSavedAddresses(rows);
-        if (rows[0]) {
-          setSelectedAddressId(rows[0].id);
-          setAddress(rows[0]);
-        }
-      }),
-      supabase
-        .from('store_settings')
-        .select('setting_key,setting_value')
-        .in('setting_key', ['cod_enabled', 'cod_surcharge', 'free_shipping_threshold', 'standard_shipping_fee'])
-        .then(({ data }) => {
-          const values = Object.fromEntries((data || []).map((row: any) => [row.setting_key, row.setting_value]));
-          setCodEnabled(values.cod_enabled === true);
-          setCodFee(Number(values.cod_surcharge || 0));
-          if (values.free_shipping_threshold !== undefined) {
-            setFreeShippingThreshold(Number(values.free_shipping_threshold));
-          }
-          if (values.standard_shipping_fee !== undefined) {
-            setStandardShippingFee(Number(values.standard_shipping_fee));
-          }
-        }),
-    ]);
+    void supabase.auth.getUser().then(async ({ data }) => {
+      setUserEmail(data.user?.email || '');
+      if (!data.user) return;
+      const { data: addresses } = await supabase!
+        .from('customer_addresses')
+        .select('id,label,recipient_name,phone,address_line_1,address_line_2,city,state,postal_code,country_code,is_default')
+        .eq('customer_id', data.user.id)
+        .order('is_default', { ascending: false })
+        .order('created_at', { ascending: false });
+      const rows = (addresses || []) as SavedAddress[];
+      setSavedAddresses(rows);
+      if (rows[0]) {
+        setSelectedAddressId(rows[0].id);
+        setAddress(rows[0]);
+      }
+    });
   }, [cart.length]);
+
+  const handleUseMyLocation = () => {
+    setLocationNote('');
+    setError('');
+    if (!navigator.geolocation) {
+      setLocationNote('Browser location is unavailable on this device. Please enter your 6-digit PIN manually.');
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+              latitude
+            )}&lon=${encodeURIComponent(longitude)}&addressdetails=1`,
+            { headers: { Accept: 'application/json' } }
+          );
+          if (!res.ok) throw new Error('Reverse geocoding service unavailable.');
+          const geo = await res.json();
+          const addr = geo?.address || {};
+          const pin = String(addr.postcode || '').replace(/\D/g, '').slice(0, 6);
+          const detectedCity = String(addr.city || addr.town || addr.village || addr.county || '').trim();
+          const detectedState = String(addr.state || '').trim();
+          const detectedStreet = [addr.house_number, addr.road, addr.suburb || addr.neighbourhood]
+            .filter(Boolean)
+            .join(', ');
+
+          setSelectedAddressId('');
+          setAddress((prev) => ({
+            ...prev,
+            postal_code: pin || prev.postal_code,
+            city: detectedCity || prev.city,
+            state: detectedState || prev.state,
+            address_line_1: detectedStreet || prev.address_line_1,
+          }));
+          setLocationNote(
+            pin
+              ? `Detected ${detectedCity || 'location'} (${pin}). Please verify street and house/flat details below.`
+              : 'Location detected, but a 6-digit PIN was not returned. Please enter your PIN manually.'
+          );
+        } catch {
+          setLocationNote('Could not resolve address from GPS coordinates. Please enter your PIN and address manually.');
+        } finally {
+          setLocating(false);
+        }
+      },
+      (geoErr) => {
+        setLocating(false);
+        setLocationNote(
+          geoErr.code === geoErr.PERMISSION_DENIED
+            ? 'Location permission was declined. You can enter your 6-digit PIN manually.'
+            : 'Unable to detect current location. Please enter your 6-digit PIN manually.'
+        );
+      },
+      { enableHighAccuracy: false, timeout: 10000 }
+    );
+  };
 
   const shippingFee = cartTotal >= freeShippingThreshold ? 0 : standardShippingFee;
   const orderFinalTotal = cartTotal + shippingFee + (method === 'cod' ? codFee : 0);
+
+  const activeCourier =
+    serviceability?.couriers.find((c) => String(c.id) === selectedCourierId) ||
+    serviceability?.recommended_courier ||
+    null;
+
+  const hasValidCartVariants = cart.length > 0 && cart.every((item) => Boolean(item.variantId));
+  const cleanPostalCode = address.postal_code.trim();
+  const isFreshServiceable =
+    Boolean(serviceability) &&
+    serviceability?.checkedPincode === cleanPostalCode &&
+    serviceability?.checkedMethod === method &&
+    serviceability?.serviceable === true &&
+    Boolean(activeCourier);
+
+  const canAttemptCheckout =
+    !busy &&
+    Boolean(supabase) &&
+    Boolean(userEmail) &&
+    hasValidCartVariants &&
+    /^\d{6}$/.test(cleanPostalCode) &&
+    !checkingServiceability &&
+    isFreshServiceable;
 
   async function persistAddressIfNeeded() {
     if (!supabase || !saveAddress || !userEmail) return;
@@ -218,7 +321,18 @@ export default function CheckoutPage() {
     if (matching) return;
     const { data: saved } = await supabase
       .from('customer_addresses')
-      .insert({ ...address, customer_id: authData.user.id, label: 'Home' })
+      .insert({
+        label: 'Home',
+        recipient_name: address.recipient_name,
+        phone: address.phone,
+        address_line_1: address.address_line_1,
+        address_line_2: address.address_line_2,
+        city: address.city,
+        state: address.state,
+        postal_code: address.postal_code,
+        country_code: 'IN',
+        customer_id: authData.user.id,
+      })
       .select('id,label,recipient_name,phone,address_line_1,address_line_2,city,state,postal_code,country_code,is_default')
       .single();
     if (saved) {
@@ -231,99 +345,87 @@ export default function CheckoutPage() {
     setError('');
     setMessage('');
 
-    const phoneDigits = address.phone.replace(/\D/g, '');
-    if (phoneDigits.length < 10) {
-      setError('Enter a valid 10-digit mobile phone number for courier delivery.');
+    if (!supabase || !userEmail) {
+      setError('Sign in to your VJ Collection account before placing an order.');
       return;
     }
-    if (!/^\d{6}$/.test(address.postal_code.trim())) {
+    if (!hasValidCartVariants) {
+      setError('One or more items in your bag are missing verified catalog variant references. Re-add them from the storefront.');
+      return;
+    }
+
+    const phoneDigits = address.phone.replace(/\D/g, '');
+    if (phoneDigits.length < 10) {
+      setError('Enter a valid 10-digit Indian mobile number for courier delivery.');
+      return;
+    }
+    if (address.recipient_name.trim().length < 2 || address.address_line_1.trim().length < 5 || address.city.trim().length < 2 || address.state.trim().length < 2) {
+      setError('Please provide your complete recipient name, street address, city, and state.');
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanPostalCode)) {
       setError('Enter a valid 6-digit Indian PIN code.');
       return;
     }
-
-    const amountPaise = Math.round(orderFinalTotal * 100);
-
-    if (method === 'cod') {
-      if (!supabase) {
-        setError('Cash on Delivery requires Supabase order backend configuration.');
-        return;
-      }
-      if (!userEmail) {
-        setError('Sign in or create an account before placing a Cash on Delivery order.');
-        return;
-      }
-      if (cart.some((item) => !item.variantId)) {
-        setError('One or more items need to be selected from the connected catalog again before checkout.');
-        return;
-      }
-    } else if (amountPaise < 100) {
+    if (method === 'razorpay' && Math.round(orderFinalTotal * 100) < 100) {
       setError('Minimum online payment amount is ₹1.00 (100 paise).');
       return;
     }
 
     setBusy(true);
     try {
-      let verificationMode: 'supabase' | 'api' = 'api';
-      let orderPayload: {
-        razorpay_order_id: string;
-        amount: number;
-        currency: string;
-        key_id?: string;
-        order_number?: string;
-      } | null = null;
+      // Mandatory fresh serviceability recheck right before order creation
+      const freshCheck = await fetchLiveServiceability(cleanPostalCode, method);
+      setServiceability(freshCheck);
+      if (!freshCheck.serviceable || freshCheck.couriers.length === 0) {
+        throw new Error(freshCheck.error || `Delivery to PIN ${cleanPostalCode} is unavailable.`);
+      }
+      const confirmedCourier =
+        freshCheck.couriers.find((c) => String(c.id) === selectedCourierId) ||
+        freshCheck.recommended_courier ||
+        freshCheck.couriers[0];
 
-      const canUseSupabaseCheckout = Boolean(supabase && userEmail && !cart.some((item) => !item.variantId));
-
-      if (canUseSupabaseCheckout && supabase) {
-        const client = supabase;
-        const { data: checkoutKey, error: keyError } = await client.rpc('get_checkout_idempotency_key');
-        if (method === 'cod') {
-          if (keyError || typeof checkoutKey !== 'string') {
-            throw new Error(keyError?.message || 'A database checkout session could not be created.');
-          }
-          const { data, error: checkoutError } = await client.functions.invoke('checkout', {
-            body: { method, address, idempotency_key: checkoutKey },
-          });
-          if (checkoutError) {
-            throw new Error(await extractEdgeFunctionError(checkoutError, 'COD checkout failed.'));
-          }
-          if (data?.error) throw new Error(data.error);
-
-          await persistAddressIfNeeded();
-
-          clearCart();
-          setMessage(`Order #${data.order_number} placed successfully. Payment is due upon delivery.`);
-          setBusy(false);
-          return;
-        }
-
-        if (!keyError && typeof checkoutKey === 'string') {
-          const { data, error: checkoutError } = await client.functions.invoke('checkout', {
-            body: { method, address, idempotency_key: checkoutKey },
-          });
-
-          if (!checkoutError && data?.razorpay_order_id) {
-            verificationMode = 'supabase';
-            orderPayload = {
-              razorpay_order_id: data.razorpay_order_id,
-              amount: data.amount,
-              currency: data.currency,
-              key_id: data.key_id,
-              order_number: data.order_number,
-            };
-          } else if (!checkoutError && data?.error) {
-            throw new Error(data.error);
-          } else if (checkoutError && !isEdgeFunctionUnavailable(checkoutError)) {
-            throw new Error(
-              await extractEdgeFunctionError(checkoutError, 'Checkout could not be initiated.')
-            );
-          }
-        }
+      const { data: checkoutKey, error: keyError } = await supabase.rpc('get_checkout_idempotency_key');
+      if (keyError || typeof checkoutKey !== 'string') {
+        throw new Error(keyError?.message || 'A database checkout session could not be created.');
       }
 
-      if (!orderPayload) {
-        verificationMode = 'api';
-        orderPayload = await createStandardOrder(amountPaise, `vj_${Date.now()}`);
+      const checkoutPayload = {
+        method,
+        courier_id: confirmedCourier.id,
+        address: {
+          ...address,
+          selected_courier: confirmedCourier,
+        },
+        idempotency_key: checkoutKey,
+      };
+
+      if (method === 'cod') {
+        const { data, error: checkoutError } = await supabase.functions.invoke('checkout', {
+          body: checkoutPayload,
+        });
+        if (checkoutError) {
+          throw new Error(await extractEdgeFunctionError(checkoutError, 'COD checkout failed.'));
+        }
+        if (data?.error) throw new Error(data.error);
+
+        await persistAddressIfNeeded();
+        clearCart();
+        setMessage(
+          `Order #${data.order_number} placed successfully via ${confirmedCourier.name}. Payment is due upon delivery.`
+        );
+        setBusy(false);
+        return;
+      }
+
+      const { data, error: checkoutError } = await supabase.functions.invoke('checkout', {
+        body: checkoutPayload,
+      });
+      if (checkoutError) {
+        throw new Error(await extractEdgeFunctionError(checkoutError, 'Checkout could not be initiated.'));
+      }
+      if (data?.error || !data?.razorpay_order_id) {
+        throw new Error(data?.error || 'Razorpay payment order could not be created.');
       }
 
       await persistAddressIfNeeded();
@@ -333,19 +435,18 @@ export default function CheckoutPage() {
       }
 
       const publicKey =
-        orderPayload.key_id ||
-        ((import.meta.env.VITE_RAZORPAY_KEY_ID as string | undefined)?.trim() || '');
+        data.key_id || ((import.meta.env.VITE_RAZORPAY_KEY_ID as string | undefined)?.trim() || '');
       if (!publicKey) {
         throw new Error('Razorpay public key (VITE_RAZORPAY_KEY_ID) is not configured.');
       }
 
-      const orderLabel = orderPayload.order_number || orderPayload.razorpay_order_id;
+      const orderLabel = data.order_number || data.razorpay_order_id;
       const checkout = new window.Razorpay({
         key: publicKey,
-        amount: orderPayload.amount,
-        currency: orderPayload.currency,
+        amount: data.amount,
+        currency: data.currency,
         name: 'VJ Collection',
-        order_id: orderPayload.razorpay_order_id,
+        order_id: data.razorpay_order_id,
         description: `VJ Collection Order #${orderLabel}`,
         prefill: {
           name: address.recipient_name || undefined,
@@ -354,23 +455,19 @@ export default function CheckoutPage() {
         },
         handler: async (result) => {
           try {
-            if (verificationMode === 'supabase' && supabase) {
-              const verification = await supabase.functions.invoke('verify-payment', { body: result });
-              if (verification.error || verification.data?.error || !verification.data?.verified) {
-                throw new Error(
-                  verification.data?.error ||
-                    (await extractEdgeFunctionError(
-                      verification.error,
-                      'Payment verification is still pending. Do not retry until your order status is checked.'
-                    ))
-                );
-              }
-            } else {
-              await verifyStandardPayment(result);
+            const verification = await supabase!.functions.invoke('verify-payment', { body: result });
+            if (verification.error || verification.data?.error || !verification.data?.verified) {
+              throw new Error(
+                verification.data?.error ||
+                  (await extractEdgeFunctionError(
+                    verification.error,
+                    'Payment verification is still pending. Do not retry until your order status is checked.'
+                  ))
+              );
             }
             clearCart();
             setMessage(
-              `Payment confirmed for order #${orderLabel} (Payment ID: ${result.razorpay_payment_id}). Thank you for choosing VJ Collection.`
+              `Payment confirmed for order #${orderLabel} (Payment ID: ${result.razorpay_payment_id}). Courier: ${confirmedCourier.name}.`
             );
           } catch (verifyErr) {
             setError(
@@ -385,7 +482,9 @@ export default function CheckoutPage() {
         modal: {
           ondismiss: () => {
             setBusy(false);
-            setMessage('Payment was not completed. Your order remains pending. You can safely retry after checking your order status.');
+            setMessage(
+              'Payment was not completed. Your order remains pending; stock reservation expires automatically in 30 minutes if unpaid.'
+            );
           },
         },
       });
@@ -426,7 +525,13 @@ export default function CheckoutPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-8 lg:py-14">
-      <Breadcrumbs items={[{ label: 'Home', href: '/' }, { label: 'Shopping Bag', href: '/shop' }, { label: 'Secure Checkout' }]} />
+      <Breadcrumbs
+        items={[
+          { label: 'Home', href: '/' },
+          { label: 'Shopping Bag', href: '/shop' },
+          { label: 'Secure Checkout' },
+        ]}
+      />
 
       <div className="mt-6 flex flex-col gap-1">
         <span className="text-xs uppercase tracking-[0.24em] font-semibold text-clay">Encrypted Gateway</span>
@@ -434,9 +539,17 @@ export default function CheckoutPage() {
       </div>
 
       {message && (
-        <div role="status" className="mt-6 rounded-2xl bg-emerald-50 border border-emerald-200 p-5 text-sm text-emerald-900 flex items-start gap-3">
+        <div
+          role="status"
+          className="mt-6 rounded-2xl bg-emerald-50 border border-emerald-200 p-5 text-sm text-emerald-900 flex items-start gap-3"
+        >
           <CheckCircle2 size={18} className="text-emerald-700 shrink-0 mt-0.5" />
-          <span>{message}</span>
+          <div className="space-y-2">
+            <p>{message}</p>
+            <Link to="/orders" className="inline-block text-xs font-semibold underline">
+              Track Order in My Account
+            </Link>
+          </div>
         </div>
       )}
 
@@ -446,14 +559,18 @@ export default function CheckoutPage() {
         </div>
       )}
 
-      {cart.length > 0 && Boolean(supabase) && !userEmail && (
-        <div className="mt-6 rounded-2xl bg-white border border-charcoal/15 p-5 text-sm text-charcoal flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+      {cart.length > 0 && (!supabase || !userEmail) && (
+        <div className="mt-6 rounded-2xl bg-amber-50/70 border border-amber-200 p-5 text-sm text-amber-950 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
           <div>
-            <p className="font-medium">Sign in to track your order</p>
-            <p className="text-xs text-charcoal-soft">Sign in or register to store addresses and save orders to your account.</p>
+            <p className="font-semibold">Account sign-in required for checkout</p>
+            <p className="text-xs text-amber-900">
+              Every VJ Collection payment is bound to a verified order and inventory reservation in your account.
+            </p>
           </div>
           <Link to="/account">
-            <Button variant="primary" size="sm">Sign In or Register</Button>
+            <Button size="sm" variant="primary">
+              Sign In / Register
+            </Button>
           </Link>
         </div>
       )}
@@ -465,10 +582,27 @@ export default function CheckoutPage() {
             <form onSubmit={(event) => void submit(event)} className="space-y-8">
               {/* Delivery Address Section */}
               <div className="rounded-3xl bg-white border border-charcoal/10 p-6 sm:p-8 shadow-xs space-y-5">
-                <div className="flex items-center justify-between pb-4 border-b border-charcoal/8">
-                  <h2 className="font-serif text-xl font-medium text-charcoal">1. Delivery Address</h2>
-                  <span className="text-xs text-charcoal-light">Step 1 of 2</span>
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-charcoal/8">
+                  <div>
+                    <h2 className="font-serif text-xl font-medium text-charcoal">1. Delivery Address & Courier</h2>
+                    <span className="text-xs text-charcoal-light">Step 1 of 2 · Enter PIN manually or detect location</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleUseMyLocation}
+                    disabled={locating}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-charcoal/20 bg-ivory text-xs font-semibold text-charcoal hover:border-charcoal transition disabled:opacity-50"
+                  >
+                    <MapPin size={13} className={locating ? 'animate-pulse text-clay' : 'text-clay'} />
+                    <span>{locating ? 'Detecting…' : 'Use My Location'}</span>
+                  </button>
                 </div>
+
+                {locationNote && (
+                  <p className="text-xs rounded-xl bg-ivory border border-charcoal/10 px-3.5 py-2.5 text-charcoal-soft">
+                    {locationNote}
+                  </p>
+                )}
 
                 {savedAddresses.length > 0 && (
                   <div>
@@ -487,7 +621,7 @@ export default function CheckoutPage() {
                       <option value="">Enter a new address</option>
                       {savedAddresses.map((saved) => (
                         <option key={saved.id} value={saved.id}>
-                          {saved.label} · {saved.address_line_1}, {saved.city}
+                          {saved.label} · {saved.address_line_1}, {saved.city} ({saved.postal_code})
                         </option>
                       ))}
                     </select>
@@ -515,11 +649,11 @@ export default function CheckoutPage() {
 
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
-                      Phone Number (for courier dispatch)
+                      Phone Number (10 digits for courier SMS/OTP)
                     </label>
                     <input
                       required
-                      minLength={7}
+                      minLength={10}
                       autoComplete="tel"
                       value={address.phone}
                       onChange={(event) => {
@@ -537,6 +671,7 @@ export default function CheckoutPage() {
                     </label>
                     <input
                       required
+                      minLength={5}
                       autoComplete="address-line1"
                       value={address.address_line_1}
                       onChange={(event) => {
@@ -570,6 +705,7 @@ export default function CheckoutPage() {
                     </label>
                     <input
                       required
+                      minLength={2}
                       autoComplete="address-level2"
                       value={address.city}
                       onChange={(event) => {
@@ -587,6 +723,7 @@ export default function CheckoutPage() {
                     </label>
                     <input
                       required
+                      minLength={2}
                       autoComplete="address-level1"
                       value={address.state}
                       onChange={(event) => {
@@ -600,24 +737,27 @@ export default function CheckoutPage() {
 
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
-                      Postal Code / PIN
+                      Postal Code / PIN (6 Digits)
                     </label>
                     <input
                       required
                       autoComplete="postal-code"
                       inputMode="numeric"
+                      maxLength={6}
+                      pattern="\d{6}"
                       value={address.postal_code}
                       onChange={(event) => {
+                        const pinOnly = event.target.value.replace(/\D/g, '').slice(0, 6);
                         setSelectedAddressId('');
-                        setAddress({ ...address, postal_code: event.target.value });
+                        setAddress({ ...address, postal_code: pinOnly });
                       }}
-                      placeholder="e.g. 110001"
+                      placeholder="e.g. 400001"
                       className="w-full rounded-xl border border-charcoal/20 p-3 text-sm bg-ivory/50 text-charcoal focus:outline-charcoal"
                     />
                     {checkingServiceability && (
                       <span className="text-[10px] text-charcoal-light flex items-center gap-1 mt-1">
                         <RefreshCw size={10} className="animate-spin text-clay" />
-                        <span>Checking carrier serviceability...</span>
+                        <span>Checking live Shiprocket courier availability…</span>
                       </span>
                     )}
                   </div>
@@ -633,28 +773,79 @@ export default function CheckoutPage() {
                     />
                   </div>
 
-                  {serviceability && !serviceability.mock_mode && (
-                    <div className="sm:col-span-2">
+                  {serviceability && (
+                    <div className="sm:col-span-2 space-y-3">
                       <div
-                        className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                        className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
                           serviceability.serviceable
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
                             : 'bg-rose-50 border-rose-200 text-rose-900'
                         }`}
                       >
-                        <div className="flex items-center gap-2">
-                          {serviceability.serviceable ? (
-                            <CheckCircle2 size={15} className="text-emerald-700 shrink-0" />
-                          ) : (
-                            <AlertTriangle size={15} className="text-rose-700 shrink-0" />
-                          )}
-                          <span>
-                            {serviceability.serviceable
-                              ? `PIN ${address.postal_code} is serviceable via ${serviceability.recommended_courier?.name || 'Carrier Partner'}. Delivery timeline: ${serviceability.recommended_courier?.estimated_delivery_days || '3-5 business days'}.`
-                              : `PIN ${address.postal_code} is currently outside our direct delivery zone. Please verify your PIN.`}
-                          </span>
-                        </div>
+                        {serviceability.serviceable ? (
+                          <CheckCircle2 size={15} className="text-emerald-700 shrink-0 mt-0.5" />
+                        ) : (
+                          <AlertTriangle size={15} className="text-rose-700 shrink-0 mt-0.5" />
+                        )}
+                        <span>
+                          {serviceability.serviceable
+                            ? `PIN ${serviceability.checkedPincode} is serviceable (${serviceability.couriers.length} live courier option${
+                                serviceability.couriers.length === 1 ? '' : 's'
+                              } from New Delhi 110055).`
+                            : serviceability.error ||
+                              `PIN ${serviceability.checkedPincode} is currently unserviceable. Please verify your PIN before paying.`}
+                        </span>
                       </div>
+
+                      {serviceability.serviceable && serviceability.couriers.length > 0 && (
+                        <div className="space-y-2">
+                          <label className="block text-xs font-semibold uppercase tracking-wider text-charcoal">
+                            Select Courier Partner
+                          </label>
+                          <div className="grid gap-2">
+                            {serviceability.couriers.map((courier) => {
+                              const isRec =
+                                String(serviceability.recommended_courier?.id) === String(courier.id);
+                              const chosen = selectedCourierId === String(courier.id);
+                              return (
+                                <label
+                                  key={String(courier.id)}
+                                  className={`flex items-center justify-between gap-3 p-3 rounded-xl border text-xs cursor-pointer transition ${
+                                    chosen
+                                      ? 'border-charcoal bg-[#FAF7EE]'
+                                      : 'border-charcoal/15 bg-white hover:border-charcoal/40'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <input
+                                      type="radio"
+                                      name="courierChoice"
+                                      checked={chosen}
+                                      onChange={() => setSelectedCourierId(String(courier.id))}
+                                      className="accent-charcoal"
+                                    />
+                                    <div>
+                                      <span className="font-semibold text-charcoal">{courier.name}</span>
+                                      {isRec && (
+                                        <span className="ml-2 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-bold uppercase tracking-wider">
+                                          Recommended
+                                        </span>
+                                      )}
+                                      <span className="block text-[11px] text-charcoal-soft mt-0.5">
+                                        Est. {courier.estimated_delivery_days} day(s)
+                                        {courier.etd ? ` · Expected ${courier.etd}` : ''}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <span className="font-semibold text-charcoal shrink-0">
+                                    Carrier Cost ₹{Math.round(courier.rate)}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -713,7 +904,7 @@ export default function CheckoutPage() {
                           Pay Online via Razorpay
                         </span>
                         <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
-                          Fast & Secure
+                          Verified Checkout
                         </span>
                       </div>
                       <p className="text-xs text-charcoal-soft mt-1">
@@ -722,7 +913,7 @@ export default function CheckoutPage() {
                     </div>
                   </label>
 
-                  {codEnabled && (
+                  {codEnabled ? (
                     <label
                       className={`flex items-start gap-3.5 p-4 rounded-2xl border transition-all cursor-pointer ${
                         method === 'cod'
@@ -743,9 +934,7 @@ export default function CheckoutPage() {
                             Cash on Delivery (COD)
                           </span>
                           {codFee > 0 && (
-                            <span className="text-xs text-charcoal-soft">
-                              (+{formatINR(codFee)} COD charge)
-                            </span>
+                            <span className="text-xs text-charcoal-soft">(+{formatINR(codFee)} COD charge)</span>
                           )}
                         </div>
                         <p className="text-xs text-charcoal-soft mt-1">
@@ -753,6 +942,10 @@ export default function CheckoutPage() {
                         </p>
                       </div>
                     </label>
+                  ) : (
+                    <div className="p-3.5 rounded-2xl border border-charcoal/10 bg-ivory/60 text-xs text-charcoal-soft">
+                      Cash on Delivery (COD) is currently disabled. Online prepaid orders are insured and tracked Pan-India.
+                    </div>
                   )}
                 </div>
 
@@ -767,13 +960,17 @@ export default function CheckoutPage() {
                 type="submit"
                 size="lg"
                 className="w-full py-4 text-xs font-semibold uppercase tracking-wider rounded-2xl"
-                disabled={busy || (method === 'cod' && (!supabase || !userEmail))}
+                disabled={!canAttemptCheckout}
               >
                 {busy
-                  ? 'Initiating Secure Gateway…'
+                  ? 'Verifying Availability & Starting Payment…'
+                  : checkingServiceability
+                  ? 'Verifying PIN Serviceability…'
+                  : !isFreshServiceable
+                  ? 'Verify Deliverable PIN to Continue'
                   : method === 'cod'
-                    ? `Place Cash on Delivery Order (${formatINR(orderFinalTotal)})`
-                    : `Proceed to Pay ${formatINR(orderFinalTotal)}`}
+                  ? `Place Cash on Delivery Order (${formatINR(orderFinalTotal)})`
+                  : `Proceed to Pay ${formatINR(orderFinalTotal)}`}
               </Button>
             </form>
           </div>
@@ -816,13 +1013,21 @@ export default function CheckoutPage() {
                   <span className="font-semibold text-charcoal">{formatINR(cartTotal)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Pan-India Insured Shipping</span>
-                  <span>{shippingFee === 0 ? <strong className="text-emerald-800">FREE</strong> : formatINR(shippingFee)}</span>
+                  <span>
+                    Pan-India Insured Shipping (Free above {formatINR(freeShippingThreshold)})
+                  </span>
+                  <span>
+                    {shippingFee === 0 ? <strong className="text-emerald-800">FREE</strong> : formatINR(shippingFee)}
+                  </span>
                 </div>
-                {serviceability?.recommended_courier?.estimated_delivery_days && (
+                {activeCourier && (
                   <div className="flex justify-between text-clay font-medium text-[11px]">
-                    <span>Estimated Delivery</span>
-                    <span>{serviceability.recommended_courier.estimated_delivery_days}</span>
+                    <span>Courier ({activeCourier.name})</span>
+                    <span>
+                      {activeCourier.etd
+                        ? `ETD ${activeCourier.etd}`
+                        : `${activeCourier.estimated_delivery_days} day(s)`}
+                    </span>
                   </div>
                 )}
                 {method === 'cod' && codFee > 0 && (
@@ -841,11 +1046,11 @@ export default function CheckoutPage() {
               <div className="rounded-2xl bg-ivory p-3.5 space-y-2 text-[11px] text-charcoal-soft border border-charcoal/5">
                 <div className="flex items-center gap-2">
                   <Truck size={14} className="text-charcoal shrink-0" />
-                  <span>Insured dispatch via trusted courier partners across India.</span>
+                  <span>Dispatched from VJ Collection New Delhi (110055) via Shiprocket.</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <ShieldCheck size={14} className="text-charcoal shrink-0" />
-                  <span>All shipments tracked with real-time SMS and email updates.</span>
+                  <span>All shipments tracked with real-time order updates in your account.</span>
                 </div>
               </div>
             </div>

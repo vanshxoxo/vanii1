@@ -8,18 +8,16 @@ interface DiscountsViewProps {
 }
 
 export default function DiscountsView({ settings, onRefresh }: DiscountsViewProps) {
-  const currentDiscounts = settings['active_promotions'] || [
-    { code: 'WELCOME10', discountPercent: 10, description: '10% off on first order', minOrder: 999, isActive: true },
-    { code: 'LOOMSUMMER', discountPercent: 15, description: 'Summer organic collection discount', minOrder: 1999, isActive: true },
-  ];
+  const currentDiscounts = settings['active_promotions'] || [];
 
   const [promos, setPromos] = useState<any[]>(currentDiscounts);
   const [newCode, setNewCode] = useState('');
   const [newPercent, setNewPercent] = useState('10');
   const [newDesc, setNewDesc] = useState('');
-  const [newMinOrder, setNewMinOrder] = useState('999');
+  const [newMinOrder, setNewMinOrder] = useState('1490');
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
   const addPromo = () => {
     if (!newCode.trim()) return;
@@ -50,6 +48,7 @@ export default function DiscountsView({ settings, onRefresh }: DiscountsViewProp
     if (!supabase) return;
     setIsSaving(true);
     setNotice('');
+    setErrorMsg('');
     try {
       const { error } = await supabase.from('store_settings').upsert({
         setting_key: 'active_promotions',
@@ -57,10 +56,10 @@ export default function DiscountsView({ settings, onRefresh }: DiscountsViewProp
         updated_at: new Date().toISOString(),
       });
       if (error) throw error;
-      setNotice('Promotions saved successfully!');
+      setNotice('Promotions saved! Note: server-side checkout pricing enforces verified database product prices until coupon RPC rules are added.');
       await onRefresh();
     } catch (err: any) {
-      alert(`Error saving discounts: ${err.message}`);
+      setErrorMsg(`Error saving discounts: ${err.message}`);
     } finally {
       setIsSaving(false);
     }
@@ -89,6 +88,11 @@ export default function DiscountsView({ settings, onRefresh }: DiscountsViewProp
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-xl flex items-center gap-2">
           <Check className="w-4 h-4 text-emerald-600" />
           <span>{notice}</span>
+        </div>
+      )}
+      {errorMsg && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-xl">
+          {errorMsg}
         </div>
       )}
 

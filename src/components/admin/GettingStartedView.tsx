@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Circle,
@@ -25,6 +25,35 @@ export default function GettingStartedView({
   settings,
   onNavigate,
 }: GettingStartedViewProps) {
+  const [checkoutStatus, setCheckoutStatus] = useState<{ ready: boolean; label: string }>({
+    ready: false,
+    label: 'Checking gateway status…',
+  });
+
+  useEffect(() => {
+    const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+    if (!supabaseUrl) {
+      setCheckoutStatus({ ready: false, label: 'Supabase URL missing' });
+      return;
+    }
+    void fetch(`${supabaseUrl}/functions/v1/checkout`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) {
+          setCheckoutStatus({ ready: false, label: 'Gateway unreachable' });
+          return;
+        }
+        const ready = Boolean(d.credentials_configured && !d.checkout_locked);
+        setCheckoutStatus({
+          ready,
+          label: d.checkout_locked
+            ? `Razorpay checkout is locked (${d.mode} mode)`
+            : `${d.mode} payments verified & active`,
+        });
+      })
+      .catch(() => setCheckoutStatus({ ready: false, label: 'Gateway check failed' }));
+  }, []);
+
   const publishedCount = products.filter((p) => p.status === 'published').length;
   const hasProducts = products.length > 0;
   const hasPublished = publishedCount > 0;
@@ -85,8 +114,8 @@ export default function GettingStartedView({
     {
       id: 'step-6',
       title: 'Verify Razorpay payments (Test/Live mode)',
-      description: 'Check payment credentials, active webhook verification, and UPI/Cards checkout.',
-      done: true,
+      description: checkoutStatus.label,
+      done: checkoutStatus.ready,
       actionLabel: 'Payment Settings',
       section: 'payment-settings' as AdminSectionId,
       icon: CreditCard,

@@ -16,10 +16,13 @@ import {
 import { useStore } from '../useStore';
 import { useEffect, useState, useRef } from 'react';
 import { useCmsSection } from '../lib/cms';
+import { usePublicStoreSettings } from '../lib/storeSettings';
+import { formatINR } from '../data';
 import { departments, getCategoriesForDepartment, getCanonicalDepartmentId } from '../data/storeNavigation';
 import type { Department } from '../types';
 
 export default function Header() {
+  const { freeShippingThreshold } = usePublicStoreSettings();
   const { cartCount, wishlist, openCart, openSearch, openMobileNav, cartPulse } = useStore();
   const location = useLocation();
   const [scrolled, setScrolled] = useState(false);
@@ -105,7 +108,7 @@ export default function Header() {
           {[0, 1].map((copy) => (
             <span key={copy} className="announcement-message font-normal">
               {announcement?.heading ||
-                'COMPLIMENTARY INSURED PAN-INDIA DELIVERY ON ORDERS ABOVE ₹1,999 · HEIRLOOM JEWELLERY · UNSTITCHED HANDLOOM SUITS · SANCTUARY LIVING · LITTLE LOOM CHILDRENSWEAR'}
+                `COMPLIMENTARY INSURED PAN-INDIA DELIVERY ON ORDERS ABOVE ${formatINR(freeShippingThreshold)} · HEIRLOOM JEWELLERY · UNSTITCHED HANDLOOM SUITS · SANCTUARY LIVING · LITTLE LOOM CHILDRENSWEAR`}
             </span>
           ))}
         </div>

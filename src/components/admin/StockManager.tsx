@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { supabase, extractEdgeFunctionError } from '../../lib/supabase';
 
 interface StockManagerProps {
   products: any[];
@@ -21,8 +21,32 @@ export default function StockManager({
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
   const [updatingVariantId, setUpdatingVariantId] = useState<string | null>(null);
+  const [isCleaningExpired, setIsCleaningExpired] = useState(false);
   const [successNotice, setSuccessNotice] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+
+  const handleCleanupExpiredReservations = async () => {
+    if (!supabase) return;
+    setIsCleaningExpired(true);
+    setSuccessNotice('');
+    setErrorMessage('');
+    try {
+      const { data, error } = await supabase.functions.invoke('checkout', {
+        body: { action: 'cleanup_expired' },
+      });
+      if (error || data?.error) {
+        throw new Error(data?.error || (await extractEdgeFunctionError(error, 'Failed to clean expired holds.')));
+      }
+      setSuccessNotice(
+        `Released expired unpaid reservations (${Number(data?.expired_orders_cancelled || 0)} expired pending order(s) cancelled).`
+      );
+      await onRefresh();
+    } catch (err: any) {
+      setErrorMessage(err.message);
+    } finally {
+      setIsCleaningExpired(false);
+    }
+  };
 
   // Extract all variants with their parent product
   const allVariants = useMemo(() => {
@@ -103,9 +127,16 @@ export default function StockManager({
         <div>
           <h2 className="font-serif text-2xl font-bold text-ink">Stock & Sizes</h2>
           <p className="text-xs text-ink-muted mt-0.5">
-            Real-time physical inventory control across all garment variants and sizes
+            Real-time physical inventory and active checkout reservation control across all variants
           </p>
         </div>
+        <button
+          onClick={() => void handleCleanupExpiredReservations()}
+          disabled={isCleaningExpired}
+          className="px-4 py-2 rounded-xl border border-[#E8E2D9] bg-white text-xs font-semibold text-ink hover:border-clay transition disabled:opacity-50 self-start sm:self-auto"
+        >
+          {isCleaningExpired ? 'Releasing Expired Holds…' : 'Release Expired 30m Holds'}
+        </button>
       </div>
 
       {/* METRIC PILLS */}

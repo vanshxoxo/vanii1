@@ -1,15 +1,40 @@
-import React from 'react';
-import { Clock, Mail } from 'lucide-react';
+import React, { useState } from 'react';
+import { Clock, Mail, RefreshCw } from 'lucide-react';
 import { formatINR } from '../../data';
+import { supabase, extractEdgeFunctionError } from '../../lib/supabase';
 
 interface AbandonedCheckoutsViewProps {
   orders: any[];
 }
 
 export default function AbandonedCheckoutsView({ orders }: AbandonedCheckoutsViewProps) {
+  const [cleaningUp, setCleaningUp] = useState(false);
+  const [cleanupFeedback, setCleanupFeedback] = useState<string | null>(null);
   // Abandoned checkouts: orders with status pending_payment
   const abandoned = orders.filter((o) => o.status === 'pending_payment');
   const abandonedTotal = abandoned.reduce((sum, o) => sum + Number(o.total || 0), 0);
+
+  const handleCleanupExpired = async () => {
+    if (!supabase) return;
+    setCleaningUp(true);
+    setCleanupFeedback(null);
+    try {
+      const { data, error } = await supabase.functions.invoke('checkout', { body: { action: 'cleanup_expired' } });
+      if (error) {
+        const msg = await extractEdgeFunctionError(error, 'Failed to release expired orders.');
+        setCleanupFeedback(msg);
+        return;
+      }
+      const released = Number(data?.expired_count ?? 0);
+      setCleanupFeedback(
+        released > 0
+          ? `Released ${released} expired pending-payment hold${released === 1 ? '' : 's'} back to stock. Refresh admin to update table.`
+          : 'No expired 30-minute pending-payment holds found.'
+      );
+    } finally {
+      setCleaningUp(false);
+    }
+  };
 
   return (
     <div className="space-y-6 max-w-6xl animate-fade-in">
@@ -21,11 +46,27 @@ export default function AbandonedCheckoutsView({ orders }: AbandonedCheckoutsVie
             Identify shoppers who initiated checkout sessions but did not finalize payment
           </p>
         </div>
-        <div className="text-right">
-          <span className="text-[10px] uppercase font-bold text-ink-muted block">Recoverable Value</span>
-          <span className="font-serif text-2xl font-bold text-clay">{formatINR(abandonedTotal)}</span>
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={handleCleanupExpired}
+            disabled={cleaningUp || abandoned.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-clay/30 bg-clay/5 px-3 py-2 text-xs font-semibold text-clay hover:bg-clay/10 disabled:opacity-45 cursor-pointer transition-colors"
+          >
+            <RefreshCw size={13} className={cleaningUp ? 'animate-spin' : ''} />
+            <span>{cleaningUp ? 'Releasing…' : 'Expire 30m Pending Orders'}</span>
+          </button>
+          <div className="text-right">
+            <span className="text-[10px] uppercase font-bold text-ink-muted block">Recoverable Value</span>
+            <span className="font-serif text-2xl font-bold text-clay">{formatINR(abandonedTotal)}</span>
+          </div>
         </div>
       </div>
+      {cleanupFeedback && (
+        <div className="rounded-xl border border-[#E8E2D9] bg-sand/50 px-4 py-2.5 text-xs text-ink">
+          {cleanupFeedback}
+        </div>
+      )}
 
       {/* METRIC NOTICE */}
       <div className="grid sm:grid-cols-3 gap-4">

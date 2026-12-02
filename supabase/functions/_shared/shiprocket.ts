@@ -54,7 +54,8 @@ export function mapShiprocketStatus(raw: string, statusId?: number | string | nu
     value.includes("undelivered") ||
     value.includes("lost") ||
     value.includes("ndr") ||
-    value.includes("damaged")
+    value.includes("damaged") ||
+    value.includes("delay")
   ) {
     return "exception";
   }
@@ -565,7 +566,13 @@ export async function dispatchShiprocketOrder(
     let awbCode: string | null = null;
     let courierName: string | null = null;
     try {
-      const awbResult = asRecord(await provider.assignAwb(String(createdShipmentId), options?.courierId));
+      const snapshotCourierId = asRecord(asRecord(order.shipping_address_snapshot).selected_courier).id;
+      const effectiveCourierId =
+        options?.courierId ??
+        (snapshotCourierId != null && String(snapshotCourierId).trim() !== ""
+          ? (snapshotCourierId as number | string)
+          : undefined);
+      const awbResult = asRecord(await provider.assignAwb(String(createdShipmentId), effectiveCourierId));
       const responseObj = asRecord(awbResult.response);
       const awbInfo = asRecord(responseObj.data || awbResult.response);
       const courierInfo = asRecord(awbInfo.courier_company_info);

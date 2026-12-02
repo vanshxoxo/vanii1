@@ -4,8 +4,11 @@ import { Link } from 'react-router-dom';
 import { useStore } from '../useStore';
 import { departments, getCategoriesForDepartment, ageNavigation } from '../data/storeNavigation';
 import type { Department } from '../types';
+import { usePublicStoreSettings } from '../lib/storeSettings';
+import { formatINR } from '../data';
 
 export default function MobileNav() {
+  const { freeShippingThreshold } = usePublicStoreSettings();
   const { isMobileNavOpen, closeMobileNav, openSearch } = useStore();
   const [openDept, setOpenDept] = useState<Department | null>(null);
 
@@ -229,7 +232,7 @@ export default function MobileNav() {
           <p className="text-[10px] uppercase tracking-widest text-espresso-light">
             VJ Collection &middot; Little Loom
           </p>
-          <p className="text-[9px] text-espresso-light mt-0.5">Complimentary Insured Pan-India Shipping above ₹1,999</p>
+          <p className="text-[9px] text-espresso-light mt-0.5">Complimentary Insured Pan-India Shipping above {formatINR(freeShippingThreshold)}</p>
         </div>
       </div>
     </div>
