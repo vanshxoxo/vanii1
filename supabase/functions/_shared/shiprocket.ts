@@ -190,7 +190,7 @@ export class ShiprocketProvider {
     const fullName = String(address.recipient_name || "").trim();
     const [firstName, ...lastNames] = fullName.split(/\s+/);
     const normalizedPhone = normalizeIndianPhone(address.phone);
-    if (!/^[6-9]\d{9}$/.test(normalizedPhone) && normalizedPhone.length !== 10) {
+    if (!/^[6-9]\d{9}$/.test(normalizedPhone)) {
       throw new Error("A valid 10-digit recipient phone number is required for Shiprocket dispatch.");
     }
 

@@ -27,9 +27,14 @@ export function isAllowedOrigin(origin: string | null): boolean {
   if (!origin) return true;
   const set = configuredOrigins();
   if (set.has(origin)) return true;
-  // Allow Vercel preview deployments for vanii1 / vjcollection
-  if (/^https:\/\/vanii1[a-z0-9-]*\.vercel\.app$/i.test(origin)) return true;
-  if (/^https:\/\/[a-z0-9-]+-vanshxoxos-projects\.vercel\.app$/i.test(origin)) return true;
+  // Allow Vercel preview deployments belonging strictly to the VJ Collection (vanii1) project
+  if (
+    /^https:\/\/vanii1(?:-[a-z0-9-]+)?-(?:ritubala47802-6400s-projects|vanshxoxos-projects)\.vercel\.app$/i.test(
+      origin
+    )
+  ) {
+    return true;
+  }
   return false;
 }
 

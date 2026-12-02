@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useCmsSection } from '../lib/cms';
+import { usePublicStoreSettings } from '../lib/storeSettings';
 import { departments } from '../data/storeNavigation';
 import { Sparkles, ShieldCheck, Truck, ArrowRight } from 'lucide-react';
 
 export default function Footer() {
+  const { supportEmail, supportPhone } = usePublicStoreSettings();
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
   const [error, setError] = useState('');
@@ -165,6 +167,20 @@ export default function Footer() {
                   Track Existing Orders
                 </Link>
               </li>
+              {supportEmail && (
+                <li>
+                  <a href={`mailto:${supportEmail}`} className="hover:text-white text-brass/90 transition-colors">
+                    {supportEmail}
+                  </a>
+                </li>
+              )}
+              {supportPhone && (
+                <li>
+                  <a href={`tel:${supportPhone}`} className="hover:text-white transition-colors">
+                    {supportPhone}
+                  </a>
+                </li>
+              )}
             </ul>
           </div>
 

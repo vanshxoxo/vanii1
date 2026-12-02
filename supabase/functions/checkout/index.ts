@@ -137,7 +137,7 @@ Deno.serve(async (request) => {
   if (recipientName.length < 2 || addressLine1.length < 5 || city.length < 2 || state.length < 2) {
     return reply({ error: "Complete recipient name, street address, city, and state are required." }, 400);
   }
-  if (!/^[6-9]\d{9}$/.test(normalizedPhone) && normalizedPhone.length !== 10) {
+  if (!/^[6-9]\d{9}$/.test(normalizedPhone)) {
     return reply({ error: "A valid 10-digit Indian mobile number is required for courier delivery." }, 400);
   }
   if (!/^\d{6}$/.test(postalCode)) {
