@@ -50,7 +50,7 @@ Deno.serve(async (request) => {
     providerResponse = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(payment.provider_payment_id)}/refund`, {
       method: "POST",
       headers: { Authorization: "Basic " + btoa(keyId + ":" + keySecret), "Content-Type": "application/json" },
-      body: JSON.stringify({ amount: body.amount_paise, notes: { little_loom_refund_id: refund.id, reason: (body.reason || "").slice(0, 200) } }),
+      body: JSON.stringify({ amount: body.amount_paise, notes: { vj_collection_refund_id: refund.id, reason: (body.reason || "").slice(0, 200) } }),
     });
   } catch {
     return reply({ error: "Razorpay did not confirm the refund request. The request is held for reconciliation; do not retry with a new key." }, 503);
@@ -60,7 +60,7 @@ Deno.serve(async (request) => {
     if (providerResponse.status >= 400 && providerResponse.status < 500 && providerResponse.status !== 408 && providerResponse.status !== 429) {
       await service.from("refunds").update({ status: "failed", provider_payload: { provider_status: providerResponse.status } }).eq("id", refund.id);
     }
-    return reply({ error: `Razorpay rejected the refund request (${providerResponse.status}).`, detail: detail.slice(0, 250) }, 502);
+    return reply({ error: `Razorpay rejected the refund request (${providerResponse.status}).`, detail: detail.slice(0, 250) }, providerResponse.status === 401 ? 401 : 502);
   }
   const providerRefund = await providerResponse.json();
   const { error: saveError } = await service.from("refunds").update({ provider_refund_id: providerRefund.id, provider_payload: { status: providerRefund.status, payment_id: providerRefund.payment_id } }).eq("id", refund.id);

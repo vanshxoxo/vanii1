@@ -100,9 +100,13 @@ class ShiprocketProvider implements CourierProvider {
     };
   }
 
-  async createShipment(order: any, pickupLocation: string, dimensions: any) {
+  async createShipment(order: any, pickupLocation: string, dimensions: any, resolvedAddress?: Record<string, any>) {
     const token = await this.getToken();
-    const address = asRecord(Array.isArray(order.shipping_addresses) ? order.shipping_addresses[0] : order.shipping_addresses);
+    const address = asRecord(
+      resolvedAddress ||
+      (Array.isArray(order.shipping_addresses) ? order.shipping_addresses[0] : order.shipping_addresses) ||
+      order.shipping_address_snapshot
+    );
     const fullName = String(address.recipient_name || "").trim();
     const [firstName, ...lastNames] = fullName.split(/\s+/);
     const orderItems = (order.order_items || []).map((item: any) => ({
@@ -378,10 +382,21 @@ Deno.serve(async (request) => {
         })
         .eq("id", shipment.id);
 
-      // Auto update order status if delivered
+      // Auto update order status if delivered (only from active fulfillment states and never bypassing unpaid COD)
       if (status === "delivered") {
-        const { data: order } = await service.from("orders").select("status,payment_method").eq("id", orderId).single();
-        if (order?.status !== "delivered") {
+        const { data: order } = await service
+          .from("orders")
+          .select("status,payment_method,payments(status)")
+          .eq("id", orderId)
+          .single();
+        const paymentRow = Array.isArray(order?.payments) ? order.payments[0] : order?.payments;
+        const paymentSettled =
+          order?.payment_method !== "cod" || paymentRow?.status === "collected";
+        if (
+          order &&
+          ["paid", "processing", "shipped"].includes(order.status) &&
+          paymentSettled
+        ) {
           await service.from("orders").update({ status: "delivered" }).eq("id", orderId);
         }
       }
@@ -424,8 +439,30 @@ Deno.serve(async (request) => {
 
     if (orderError || !order) return reply({ error: "Order details could not be loaded." }, 500);
 
-    if (order.status === "cancelled" || order.status === "pending_payment") {
+    if (order.status === "cancelled" || order.status === "refunded" || order.status === "pending_payment") {
       return reply({ error: `Cannot create shipment for order with status: ${order.status}.` }, 400);
+    }
+
+    if (!Array.isArray(order.order_items) || order.order_items.length === 0) {
+      return reply({ error: "Order contains no line items for shipment creation." }, 400);
+    }
+
+    const rawAddress = Array.isArray(order.shipping_addresses)
+      ? order.shipping_addresses[0]
+      : order.shipping_addresses;
+    const resolvedAddress = asRecord(
+      rawAddress && Object.keys(asRecord(rawAddress)).length > 0
+        ? rawAddress
+        : order.shipping_address_snapshot
+    );
+
+    const requiredFields = ["recipient_name", "phone", "address_line_1", "city", "state", "postal_code"];
+    const missingField = requiredFields.find((f) => !String(resolvedAddress[f] || "").trim());
+    if (missingField) {
+      return reply({ error: `Complete shipping address required before dispatch (missing ${missingField}).` }, 400);
+    }
+    if (!/^\d{6}$/.test(String(resolvedAddress.postal_code).trim())) {
+      return reply({ error: "Valid 6-digit Indian PIN code is required on the shipping address." }, 400);
     }
 
     const { data: claim, error: claimError } = await service.rpc("claim_shiprocket_shipment", {
@@ -433,6 +470,28 @@ Deno.serve(async (request) => {
     });
     if (claimError) return reply({ error: claimError.message }, 409);
     const claimRecord = asRecord(claim);
+
+    // Idempotency guard: if another request already claimed or created this shipment, do not call Shiprocket again
+    if (claimRecord.claimed !== true) {
+      const { data: existingShipment } = await service
+        .from("shipments")
+        .select("shipment_id,awb_code,courier_name,tracking_url,status")
+        .eq("order_id", orderId)
+        .eq("provider", "shiprocket")
+        .maybeSingle();
+
+      if (existingShipment?.shipment_id) {
+        return reply({
+          shipment_id: existingShipment.shipment_id,
+          awb_code: existingShipment.awb_code,
+          courier_name: existingShipment.courier_name,
+          tracking_url: existingShipment.tracking_url,
+          status: existingShipment.status,
+          already_created: true,
+        });
+      }
+      return reply({ error: "Shipment creation is already in progress or needs reconciliation." }, 409);
+    }
 
     const dimensions = {
       weight: Deno.env.get("SHIPROCKET_DEFAULT_WEIGHT_KG") || 0.5,
@@ -442,7 +501,9 @@ Deno.serve(async (request) => {
     };
 
     try {
-      const created = asRecord(await provider.createShipment(order, pickupLocation, dimensions));
+      const created = asRecord(
+        await provider.createShipment(order, pickupLocation, dimensions, resolvedAddress)
+      );
       const createdShipmentId = created.shipment_id;
       if (!created.order_id || !createdShipmentId) {
         return reply({ error: "Shiprocket response omitted shipment identifiers.", detail: created }, 502);
@@ -483,18 +544,22 @@ Deno.serve(async (request) => {
         console.error("AWB assignment notice:", awbErr.message);
       }
 
-      // Update order status to processing or shipped
+      // Update order status to processing
       await service.from("orders").update({ status: "processing" }).eq("id", orderId);
 
-      // Customer notification
-      await service.from("customer_notifications").insert({
-        customer_id: order.customer_id,
-        order_id: order.id,
-        event_type: "shipment_created",
-        title: "Shipment Created",
-        message: `Shipment for order #${order.order_number} has been created with courier ${courierName || 'partner'}.${awbCode ? ` AWB: ${awbCode}` : ''}`,
-        metadata: { shipment_id: createdShipmentId, awb_code: awbCode, courier: courierName }
-      }).catch(() => null);
+      // Customer notification (non-blocking)
+      try {
+        await service.from("customer_notifications").insert({
+          customer_id: order.customer_id,
+          order_id: order.id,
+          event_type: "shipment_created",
+          title: "Shipment Created",
+          message: `Shipment for order #${order.order_number} has been created with courier ${courierName || 'partner'}.${awbCode ? ` AWB: ${awbCode}` : ''}`,
+          metadata: { shipment_id: createdShipmentId, awb_code: awbCode, courier: courierName }
+        });
+      } catch {
+        // Non-blocking notification
+      }
 
       return reply({
         shipment_id: String(createdShipmentId),

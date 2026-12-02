@@ -639,7 +639,7 @@ export default function CheckoutPage() {
                     />
                   </div>
 
-                  {serviceability && (
+                  {serviceability && !serviceability.mock_mode && (
                     <div className="sm:col-span-2">
                       <div
                         className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
