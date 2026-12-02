@@ -1,10 +1,16 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { asRecord, mapShiprocketStatus } from "../_shared/shiprocket.ts";
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, x-api-key, x-shiprocket-token, Authorization",
+};
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    headers: { ...CORS_HEADERS, "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 
 function matchesSecret(supplied: string, secret: string): boolean {
@@ -19,6 +25,9 @@ function matchesSecret(supplied: string, secret: string): boolean {
 
 Deno.serve(async (request) => {
   try {
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
     if (request.method === "GET" || request.method === "HEAD") {
       return json({ service: "delivery-events", status: "ok" }, 200);
     }
@@ -53,8 +62,21 @@ Deno.serve(async (request) => {
       return json({ error: "Server is not configured" }, 503);
     }
 
-    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!body || typeof body !== "object") {
+    const rawText = await request.text();
+    if (!rawText.trim()) {
+      return json({ received: true, matched: false, ping: true }, 200);
+    }
+
+    let body: Record<string, unknown> | null = null;
+    try {
+      const parsed = JSON.parse(rawText);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        body = parsed as Record<string, unknown>;
+      }
+    } catch {
+      return json({ error: "Invalid JSON" }, 400);
+    }
+    if (!body) {
       return json({ error: "Invalid JSON" }, 400);
     }
 
@@ -73,14 +95,19 @@ Deno.serve(async (request) => {
     ).trim();
     const statusId = body.current_status_id ?? body.shipment_status_id ?? null;
 
-    // Authenticated empty ping or test request from Shiprocket webhook verifier
-    if (!awb && !srOrderId && !srShipmentId && (!rawStatus || body.test === true)) {
+    // Authenticated empty/test/ping payload from Shiprocket webhook tester (no shipment identifier)
+    if (
+      Object.keys(body).length === 0 ||
+      body.test === true ||
+      String(body.event || "").toLowerCase() === "test" ||
+      (!awb && !srOrderId && !srShipmentId)
+    ) {
       return json({ received: true, matched: false, ping: true }, 200);
     }
 
-    if ((!awb && !srOrderId && !srShipmentId) || (!rawStatus && statusId == null)) {
+    if (!rawStatus && statusId == null) {
       return json(
-        { error: "awb (or sr_order_id/shipment_id) and current_status are required" },
+        { error: "current_status is required when tracking an active shipment" },
         400
       );
     }
