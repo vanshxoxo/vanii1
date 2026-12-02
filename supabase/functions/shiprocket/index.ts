@@ -1,6 +1,13 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, isAllowedOrigin } from "../_shared/cors.ts";
 import {
+  SERVICEABILITY_MAX_INVALID_PIN_PER_IP,
+  SERVICEABILITY_MAX_REQ_PER_IP,
+  SERVICEABILITY_WINDOW_SEC,
+  checkDistributedRateLimit,
+  extractClientIp,
+} from "../_shared/rateLimit.ts";
+import {
   ShiprocketProvider,
   asRecord,
   dispatchShiprocketOrder,
@@ -15,45 +22,8 @@ const json = (body: unknown, status = 200, origin: string | null = null, extraHe
     headers: { ...corsHeaders(origin), "Content-Type": "application/json", ...extraHeaders },
   });
 
-const SERVICEABILITY_WINDOW_MS = 60_000;
-const SERVICEABILITY_MAX_REQ_PER_IP = 20;
 const SERVICEABILITY_CACHE_TTL_MS = 60_000;
-const ipHits = new Map<string, number[]>();
 const pinCache = new Map<string, { expiresAt: number; data: unknown }>();
-
-function extractClientIp(request: Request): string {
-  const xff = request.headers.get("x-forwarded-for");
-  if (xff) {
-    const first = xff.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  return (
-    request.headers.get("cf-connecting-ip")?.trim() ||
-    request.headers.get("x-real-ip")?.trim() ||
-    "unknown"
-  );
-}
-
-function checkServiceabilityRateLimit(ip: string, now = Date.now()): { allowed: boolean; retryAfterSec: number } {
-  const cutoff = now - SERVICEABILITY_WINDOW_MS;
-  if (ipHits.size > 2000) {
-    for (const [key, stamps] of ipHits.entries()) {
-      const fresh = stamps.filter((t) => t > cutoff);
-      if (fresh.length === 0) ipHits.delete(key);
-      else ipHits.set(key, fresh);
-    }
-  }
-  const existing = (ipHits.get(ip) || []).filter((t) => t > cutoff);
-  if (existing.length >= SERVICEABILITY_MAX_REQ_PER_IP) {
-    const oldest = existing[0] ?? now;
-    const retryAfterSec = Math.max(1, Math.ceil((oldest + SERVICEABILITY_WINDOW_MS - now) / 1000));
-    ipHits.set(ip, existing);
-    return { allowed: false, retryAfterSec };
-  }
-  existing.push(now);
-  ipHits.set(ip, existing);
-  return { allowed: true, retryAfterSec: 0 };
-}
 
 Deno.serve(async (request) => {
   const requestOrigin = request.headers.get("Origin");
@@ -85,35 +55,62 @@ Deno.serve(async (request) => {
   // ACTION 1: PINCODE SERVICEABILITY CHECK (Customer checkout & Admin estimate)
   if (action === "serviceability") {
     const clientIp = extractClientIp(request);
-    const rate = checkServiceabilityRateLimit(clientIp);
+    const serviceForPin = createClient(url, serviceKey, { auth: { persistSession: false } });
+    const rate = await checkDistributedRateLimit(
+      serviceForPin,
+      `shiprocket:svc:ip:${clientIp}`,
+      SERVICEABILITY_MAX_REQ_PER_IP,
+      SERVICEABILITY_WINDOW_SEC
+    );
+    const rateHeaders = {
+      "X-RateLimit-Limit": String(SERVICEABILITY_MAX_REQ_PER_IP),
+      "X-RateLimit-Remaining": String(rate.remaining),
+    };
     if (!rate.allowed) {
       return reply(
         { error: "Too many PIN serviceability checks. Please wait a minute and try again." },
         429,
-        { "Retry-After": String(rate.retryAfterSec) }
+        { ...rateHeaders, "Retry-After": String(rate.retryAfterSec) }
       );
     }
 
     const deliveryPincode = String(body.pincode || body.delivery_pincode || "").trim();
-    if (!/^\d{6}$/.test(deliveryPincode)) {
-      return reply({ error: "Valid 6-digit Indian PIN code required." }, 400);
+    const rawPickupOverride = body.pickup_pincode ? String(body.pickup_pincode).trim() : "";
+    if (!/^\d{6}$/.test(deliveryPincode) || (rawPickupOverride && !/^\d{6}$/.test(rawPickupOverride))) {
+      const badPinRate = await checkDistributedRateLimit(
+        serviceForPin,
+        `shiprocket:svc:badpin:${clientIp}`,
+        SERVICEABILITY_MAX_INVALID_PIN_PER_IP,
+        SERVICEABILITY_WINDOW_SEC
+      );
+      if (!badPinRate.allowed) {
+        return reply(
+          { error: "Too many invalid PIN attempts. Please wait a minute and try again." },
+          429,
+          {
+            "X-RateLimit-Limit": String(SERVICEABILITY_MAX_INVALID_PIN_PER_IP),
+            "X-RateLimit-Remaining": "0",
+            "Retry-After": String(badPinRate.retryAfterSec),
+          }
+        );
+      }
+      return reply({ error: "Valid 6-digit Indian PIN code required." }, 400, rateHeaders);
     }
-    const serviceForPin = createClient(url, serviceKey, { auth: { persistSession: false } });
-    const pickupPincode = String(
-      body.pickup_pincode || (await resolvePickupPincode(serviceForPin))
-    ).trim();
-    const weightKg = Number(body.weight_kg || 0.5);
+
+    const pickupPincode = rawPickupOverride || (await resolvePickupPincode(serviceForPin));
+    const parsedWeight = Number(body.weight_kg ?? 0.5);
+    const weightKg = Number.isFinite(parsedWeight) && parsedWeight > 0 && parsedWeight <= 50 ? parsedWeight : 0.5;
     const isCod = Boolean(body.cod);
 
     if (!email || !password) {
-      return reply({ error: "Live Shiprocket credentials are not configured." }, 503);
+      return reply({ error: "Live Shiprocket credentials are not configured." }, 503, rateHeaders);
     }
 
     const cacheKey = `${pickupPincode}:${deliveryPincode}:${weightKg}:${isCod ? 1 : 0}`;
     const now = Date.now();
     const cached = pinCache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
-      return reply(cached.data);
+      return reply(cached.data, 200, rateHeaders);
     }
 
     try {
@@ -129,9 +126,9 @@ Deno.serve(async (request) => {
         }
       }
       pinCache.set(cacheKey, { expiresAt: now + SERVICEABILITY_CACHE_TTL_MS, data: result });
-      return reply(result);
+      return reply(result, 200, rateHeaders);
     } catch (err: any) {
-      return reply({ error: err?.message || "Courier serviceability check failed." }, 502);
+      return reply({ error: err?.message || "Courier serviceability check failed." }, 502, rateHeaders);
     }
   }
 
