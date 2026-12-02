@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { HelpCircle, FileText, Save, Check, Trash2, AlertTriangle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
@@ -29,6 +29,8 @@ export default function PoliciesFaqsView({ onRefresh }: PoliciesFaqsViewProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const selectedPolicyKeyRef = useRef(selectedPolicyKey);
+  selectedPolicyKeyRef.current = selectedPolicyKey;
 
   const loadContent = useCallback(async () => {
     if (!supabase) {
@@ -47,7 +49,7 @@ export default function PoliciesFaqsView({ onRefresh }: PoliciesFaqsViewProps) {
       setFaqs(faqRes.data || []);
       const polRows = polRes.data || [];
       setPolicies(polRows);
-      const current = polRows.find((p: any) => p.policy_key === selectedPolicyKey);
+      const current = polRows.find((p: any) => p.policy_key === selectedPolicyKeyRef.current);
       if (current) {
         setPolicyTitle(current.title || '');
         setPolicyBody(current.body_markdown || '');
