@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   FileText,
+  Receipt,
   XCircle,
   Send,
   RefreshCw,
@@ -193,6 +194,27 @@ export default function DeliveryManagementView({
         setFeedback({ message: 'Courier manifest opened in a new tab.', type: 'success' });
       } else {
         setFeedback({ message: 'Manifest generated in Shiprocket.', type: 'success' });
+      }
+    } catch (err: any) {
+      setFeedback({ message: err.message, type: 'error' });
+    } finally {
+      setIsActionBusy(false);
+    }
+  };
+
+  const handleGenerateInvoice = async (orderId: string) => {
+    setIsActionBusy(true);
+    setFeedback(null);
+    try {
+      const data = await invokeShiprocket(
+        { action: 'generate_invoice', order_id: orderId },
+        'Invoice generation failed.'
+      );
+      if (data.invoice_url) {
+        window.open(data.invoice_url, '_blank', 'noopener,noreferrer');
+        setFeedback({ message: 'Shiprocket invoice opened in a new tab.', type: 'success' });
+      } else {
+        setFeedback({ message: 'Invoice generated in Shiprocket.', type: 'success' });
       }
     } catch (err: any) {
       setFeedback({ message: err.message, type: 'error' });
@@ -570,7 +592,10 @@ export default function DeliveryManagementView({
                         <td className="py-3.5 font-medium text-ink">
                           #{order.order_number}
                           <span className="block text-[10px] text-ink-muted">
-                            {new Date(order.placed_at).toLocaleDateString()}
+                            {new Date(order.placed_at).toLocaleDateString()} · {order.payment_method === 'cod' ? 'COD' : 'Prepaid'}
+                          </span>
+                          <span className="block text-[10px] text-ink-soft">
+                            Ship: {formatINR(Number(order.shipping_total || 0))}
                           </span>
                         </td>
                         <td className="py-3.5">
@@ -629,6 +654,14 @@ export default function DeliveryManagementView({
                                   title="Generate Courier Manifest"
                                 >
                                   <FileText className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => void handleGenerateInvoice(order.id)}
+                                  disabled={isActionBusy}
+                                  className="p-1.5 rounded-lg border border-[#E8E2D9] text-ink-muted hover:text-ink hover:border-ink transition"
+                                  title="Download Shiprocket Invoice"
+                                >
+                                  <Receipt className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   onClick={() => void handleSchedulePickup(order.id)}

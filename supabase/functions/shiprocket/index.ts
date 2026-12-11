@@ -489,6 +489,31 @@ Deno.serve(async (request) => {
     }
   }
 
+  // ACTION 7B: GENERATE INVOICE
+  if (action === "generate_invoice") {
+    const { data: shipment } = await service
+      .from("shipments")
+      .select("provider_order_id")
+      .eq("order_id", orderId)
+      .eq("provider", "shiprocket")
+      .maybeSingle();
+    const providerOrderId = shipment?.provider_order_id ? Number(shipment.provider_order_id) : NaN;
+    if (!Number.isFinite(providerOrderId)) {
+      return reply({ error: "Shiprocket order must exist before generating an invoice." }, 400);
+    }
+
+    try {
+      const invoiceResult = await provider.generateInvoice([providerOrderId]);
+      const invoiceUrl =
+        invoiceResult.invoice_url ||
+        invoiceResult.is_invoice_created && invoiceResult.invoice_url ||
+        invoiceResult.response?.invoice_url;
+      return reply({ success: true, invoice_url: invoiceUrl || null, detail: invoiceResult });
+    } catch (err: any) {
+      return reply({ error: err?.message || "Invoice generation failed." }, 502);
+    }
+  }
+
   // ACTION 8: CANCEL SHIPMENT
   if (action === "cancel") {
     const { data: shipment } = await service

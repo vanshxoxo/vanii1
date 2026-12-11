@@ -297,6 +297,19 @@ export class ShiprocketProvider {
     return res.json();
   }
 
+  async generateInvoice(providerOrderIds: number[]) {
+    const token = await this.getToken();
+    const res = await fetch("https://apiv2.shiprocket.in/v1/external/orders/print/invoice", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: providerOrderIds }),
+    });
+    if (!res.ok) {
+      throw new Error(`Invoice generation failed (${res.status}): ${await safeProviderError(res)}`);
+    }
+    return res.json();
+  }
+
   async schedulePickup(shipmentId: string, pickupDate?: string) {
     const token = await this.getToken();
     const payload: Record<string, unknown> = { shipment_id: [shipmentId] };

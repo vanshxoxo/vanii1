@@ -57,9 +57,9 @@ const DEPARTMENTS: { id: Department; label: string; icon: string; brand: string 
 
 const PRESET_SIZES_BY_DEPT: Record<Department, string[]> = {
   kids: ['0-3M', '3-6M', '6-12M', '1-2Y', '2-3Y', '3-4Y', '4-5Y', '5-6Y'],
-  jewellery: ['Standard Set', 'One Size', 'Size 6', 'Size 7', 'Size 8', 'Size 9', 'Adjustable'],
-  women_suits: ['Unstitched Fabric Set', 'Standard (2.5m+2.5m)', '3-Piece Set'],
-  home_textiles: ['Single Bed (60×90 in)', 'Double Bed (90×100 in)', 'Queen Bed', 'King Bed', 'Pack of 2', 'Pack of 4'],
+  jewellery: ['Free Size', 'Adjustable', 'Short (16 in)', 'Medium (18 in)', 'Long (22 in)', 'Size 6', 'Size 7', 'Size 8'],
+  women_suits: ['Unstitched (Top + Bottom + Dupatta)', 'Unstitched (Top + Bottom)', 'S', 'M', 'L', 'XL'],
+  home_textiles: ['Queen Bed', 'King Bed', 'Double Bed (90×100 in)', 'Single Bed (60×90 in)', 'Pack of 2', 'Pack of 4'],
 };
 
 const PRESET_COLOURS_BY_DEPT: Record<Department, { name: string; hex: string }[]> = {
@@ -161,8 +161,7 @@ export default function ProductWizard({
   onBackToList,
   pendingApprovals,
 }: ProductWizardProps) {
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4 | 5>(1);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7>(1);
   const [uploadProgress, setUploadProgress] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -173,8 +172,10 @@ export default function ProductWizard({
   const defaultSizes = PRESET_SIZES_BY_DEPT[currentDept] || PRESET_SIZES_BY_DEPT.kids;
   const defaultColours = PRESET_COLOURS_BY_DEPT[currentDept] || PRESET_COLOURS_BY_DEPT.kids;
 
-  const [matrixSizes, setMatrixSizes] = useState<string[]>(defaultSizes.slice(0, 3));
-  const [matrixColours, setMatrixColours] = useState<{ name: string; hex: string }[]>(defaultColours.slice(0, 2));
+  const [matrixSizes, setMatrixSizes] = useState<string[]>(
+    currentDept === 'kids' ? defaultSizes.slice(0, 3) : defaultSizes.slice(0, 1)
+  );
+  const [matrixColours, setMatrixColours] = useState<{ name: string; hex: string }[]>(defaultColours.slice(0, 1));
   const [customSizeInput, setCustomSizeInput] = useState('');
   const [customColorName, setCustomColorName] = useState('');
   const [customColorHex, setCustomColorHex] = useState('#D4AF37');
@@ -186,8 +187,8 @@ export default function ProductWizard({
   useEffect(() => {
     const dSizes = PRESET_SIZES_BY_DEPT[currentDept] || PRESET_SIZES_BY_DEPT.kids;
     const dColours = PRESET_COLOURS_BY_DEPT[currentDept] || PRESET_COLOURS_BY_DEPT.kids;
-    setMatrixSizes(dSizes.slice(0, 3));
-    setMatrixColours(dColours.slice(0, 2));
+    setMatrixSizes(currentDept === 'kids' ? dSizes.slice(0, 3) : dSizes.slice(0, 1));
+    setMatrixColours(dColours.slice(0, 1));
   }, [currentDept]);
 
   // Specifications helper
@@ -377,14 +378,28 @@ export default function ProductWizard({
     return 0;
   }, [productForm.price, productForm.compare_at_price]);
 
-  // Steps definition
+  // Steps definition (7-step category-aware workflow)
   const steps = [
-    { num: 1, label: 'Details & Specs', heading: 'Product specifications and category' },
-    { num: 2, label: 'Photos', heading: 'Add beautiful product photography' },
-    { num: 3, label: 'Pricing & Sets', heading: 'Set price & showcase in collections' },
+    { num: 1, label: 'Basic Info', heading: 'Product title, handle & story' },
+    { num: 2, label: 'Category & Specs', heading: 'Category & department attributes' },
+    { num: 3, label: 'Media', heading: 'Product images & videos' },
     { num: 4, label: 'Variants & Stock', heading: 'Options, sizes, colours & inventory' },
-    { num: 5, label: 'Publish', heading: 'Review and publish to storefront' },
+    { num: 5, label: 'Pricing', heading: 'Selling price, MRP & collections' },
+    { num: 6, label: 'SEO & Shipping', heading: 'Search metadata & dispatch details' },
+    { num: 7, label: 'Preview & Save', heading: 'Review and publish to storefront' },
   ];
+
+  const goToStep = async (nextStep: 1 | 2 | 3 | 4 | 5 | 6 | 7, shouldAutoSave = false) => {
+    if (shouldAutoSave && productForm.name?.trim() && productForm.slug?.trim()) {
+      setIsSaving(true);
+      try {
+        await onSaveProduct(undefined, productForm.status === 'published' ? 'published' : 'draft');
+      } finally {
+        setIsSaving(false);
+      }
+    }
+    setCurrentStep(nextStep);
+  };
 
   return (
     <div className="space-y-6 animate-fade-in max-w-5xl mx-auto">
@@ -490,7 +505,7 @@ export default function ProductWizard({
 
       {/* STEP NAVIGATION PROGRESS BAR */}
       <div className="bg-white rounded-2xl border border-[#E8E2D9] p-3 shadow-2xs">
-        <div className="grid grid-cols-5 gap-1 sm:gap-2">
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
           {steps.map((s) => {
             const isCurrent = currentStep === s.num;
             const isCompleted = currentStep > s.num;
@@ -525,16 +540,16 @@ export default function ProductWizard({
         </div>
       </div>
 
-      {/* STEP 1: DETAILS & CATEGORY-SPECIFIC SPECIFICATIONS */}
+      {/* STEP 1: BASIC INFORMATION */}
       {currentStep === 1 && (
         <section className="bg-white rounded-2xl border border-[#E8E2D9] p-6 lg:p-8 shadow-xs space-y-6">
           <div className="border-b border-[#E8E2D9] pb-4 flex items-center justify-between">
             <div>
               <h3 className="font-serif text-xl font-bold text-ink">
-                Step 1: {DEPARTMENTS.find((d) => d.id === currentDept)?.brand} Details
+                Step 1: {DEPARTMENTS.find((d) => d.id === currentDept)?.brand} Basic Information
               </h3>
               <p className="text-xs text-ink-muted mt-1">
-                Provide editorial name, description, categories, and tailored department specifications.
+                Enter the product title, URL handle, editorial description, and storefront badges.
               </p>
             </div>
           </div>
@@ -589,13 +604,74 @@ export default function ProductWizard({
                 Product Description *
               </label>
               <textarea
-                rows={3}
+                rows={4}
                 placeholder="A thoughtful editorial description highlighting craftsmanship, materials, silhouette, and finish..."
                 value={productForm.description}
                 onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
               />
             </div>
+
+            {/* Storefront Badges */}
+            <div className="pt-2 border-t border-[#E8E2D9]">
+              <label className="block text-xs font-semibold text-ink uppercase tracking-wider mb-2">
+                Storefront Badges (Optional)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: 'new', label: 'New Arrival' },
+                  { id: 'bestseller', label: 'Bestseller' },
+                  { id: 'handcrafted', label: 'Handcrafted' },
+                  { id: 'limited', label: 'Limited Edition' },
+                ].map(({ id, label }) => {
+                  const has = (productForm.tags || []).includes(id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => toggleTag(id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                        has
+                          ? 'bg-clay text-white border-clay font-semibold shadow-2xs'
+                          : 'bg-[#FAF7F0] text-ink-soft border-[#E8E2D9] hover:border-clay/50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-6 border-t border-[#E8E2D9]">
+            <span className="text-xs text-ink-muted">Next: Category & department attributes</span>
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => void goToStep(2, true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] transition shadow-xs disabled:opacity-50"
+            >
+              <span>{isSaving ? 'Saving…' : 'Save & Continue to Category'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* STEP 2: CATEGORY & DEPARTMENT ATTRIBUTES */}
+      {currentStep === 2 && (
+        <section className="bg-white rounded-2xl border border-[#E8E2D9] p-6 lg:p-8 shadow-xs space-y-6">
+          <div className="border-b border-[#E8E2D9] pb-4">
+            <h3 className="font-serif text-xl font-bold text-ink">
+              Step 2: Category & {DEPARTMENTS.find((d) => d.id === currentDept)?.brand} Attributes
+            </h3>
+            <p className="text-xs text-ink-muted mt-1">
+              Only fill attributes that genuinely apply to this piece. Leave optional fields blank if unverified.
+            </p>
+          </div>
+
+          <div className="space-y-5">
 
             {/* Categories Selection */}
             <div className="space-y-3 pt-2">
@@ -1324,84 +1400,38 @@ export default function ProductWizard({
               </div>
             )}
 
-            {/* Collapsed Advanced SEO & Tags */}
-            <div className="pt-4 border-t border-[#E8E2D9]">
-              <button
-                type="button"
-                onClick={() => setShowAdvanced(!showAdvanced)}
-                className="flex items-center gap-2 text-xs font-semibold text-ink-soft hover:text-ink transition"
-              >
-                <span>Optional Advanced SEO & Search Keywords</span>
-                {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </button>
-
-              {showAdvanced && (
-                <div className="grid gap-4 sm:grid-cols-2 pt-4 animate-fade-in">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-ink-muted uppercase tracking-wider mb-1">
-                      SEO Meta Title
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Title tag for search engines"
-                      value={productForm.seo_title || ''}
-                      onChange={(e) => setProductForm({ ...productForm, seo_title: e.target.value })}
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-[#FAF7F0] border border-[#E8E2D9]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-ink-muted uppercase tracking-wider mb-1">
-                      SEO Meta Description
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Snippet for search results"
-                      value={productForm.seo_description || ''}
-                      onChange={(e) => setProductForm({ ...productForm, seo_description: e.target.value })}
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-[#FAF7F0] border border-[#E8E2D9]"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
 
-          {/* Step 1 Actions */}
+          {/* Step 2 Actions */}
           <div className="flex items-center justify-between pt-6 border-t border-[#E8E2D9]">
-            <span className="text-xs text-ink-muted">
-              Next: Upload editorial photography
-            </span>
+            <button
+              type="button"
+              onClick={() => void goToStep(1, false)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-ink-soft hover:text-ink border border-[#E8E2D9] text-xs font-semibold transition"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to Basic Info</span>
+            </button>
             <button
               type="button"
               disabled={isSaving}
-              onClick={async () => {
-                if (productForm.name?.trim() && productForm.slug?.trim()) {
-                  setIsSaving(true);
-                  try {
-                    await onSaveProduct(undefined, productForm.status === 'published' ? 'published' : 'draft');
-                  } finally {
-                    setIsSaving(false);
-                  }
-                }
-                setCurrentStep(2);
-              }}
+              onClick={() => void goToStep(3, true)}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] transition shadow-xs disabled:opacity-50"
             >
-              <span>{isSaving ? 'Saving…' : 'Save & Continue to Photos'}</span>
+              <span>{isSaving ? 'Saving…' : 'Save & Continue to Media'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         </section>
       )}
 
-      {/* STEP 2: PRODUCT PHOTOS */}
-      {currentStep === 2 && (
+      {/* STEP 3: PRODUCT IMAGES & VIDEOS */}
+      {currentStep === 3 && (
         <section className="bg-white rounded-2xl border border-[#E8E2D9] p-6 lg:p-8 shadow-xs space-y-6">
           <div className="border-b border-[#E8E2D9] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="font-serif text-xl font-bold text-ink">
-                Step 2: Add beautiful product photos
+                Step 3: Product images & videos
               </h3>
               <p className="text-xs text-ink-muted mt-1">
                 Upload photography via ImageKit. Assign photos to specific colours or set the primary storefront cover shot.
@@ -1600,34 +1630,34 @@ export default function ProductWizard({
             )}
           </div>
 
-          {/* Step 2 Actions */}
+          {/* Step 3 Actions */}
           <div className="flex items-center justify-between pt-6 border-t border-[#E8E2D9]">
             <button
               type="button"
-              onClick={() => setCurrentStep(1)}
+              onClick={() => void goToStep(2, false)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-ink-soft hover:text-ink border border-[#E8E2D9] text-xs font-semibold transition"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Back to Details</span>
+              <span>Back to Category & Specs</span>
             </button>
             <button
               type="button"
-              onClick={() => setCurrentStep(3)}
+              onClick={() => void goToStep(4, false)}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] transition shadow-xs"
             >
-              <span>Continue to Pricing & Sets</span>
+              <span>Continue to Variants & Stock</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         </section>
       )}
 
-      {/* STEP 3: PRICE & COLLECTIONS */}
-      {currentStep === 3 && (
+      {/* STEP 5: PRICING & DISCOUNTS */}
+      {currentStep === 5 && (
         <section className="bg-white rounded-2xl border border-[#E8E2D9] p-6 lg:p-8 shadow-xs space-y-6">
           <div className="border-b border-[#E8E2D9] pb-4">
             <h3 className="font-serif text-xl font-bold text-ink">
-              Step 3: Set price & showcase in collections
+              Step 5: Pricing, discounts & collections
             </h3>
             <p className="text-xs text-ink-muted mt-1">
               Specify pricing, optional MRP / compare-at discount, curated collections, and customer badges.
@@ -1782,45 +1812,125 @@ export default function ProductWizard({
             </div>
           </div>
 
-          {/* Step 3 Actions */}
+          {/* Step 5 Actions */}
           <div className="flex items-center justify-between pt-6 border-t border-[#E8E2D9]">
             <button
               type="button"
-              onClick={() => setCurrentStep(2)}
+              onClick={() => void goToStep(4, false)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-ink-soft hover:text-ink border border-[#E8E2D9] text-xs font-semibold transition"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Back to Photos</span>
+              <span>Back to Variants & Stock</span>
             </button>
             <button
               type="button"
               disabled={isSaving}
-              onClick={async () => {
-                if (productForm.name?.trim() && productForm.slug?.trim()) {
-                  setIsSaving(true);
-                  try {
-                    await onSaveProduct();
-                  } finally {
-                    setIsSaving(false);
-                  }
-                }
-                setCurrentStep(4);
-              }}
+              onClick={() => void goToStep(6, true)}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] transition shadow-xs disabled:opacity-50"
             >
-              <span>{isSaving ? 'Saving…' : 'Save & Continue to Sizes & Stock'}</span>
+              <span>{isSaving ? 'Saving…' : 'Save & Continue to SEO & Shipping'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         </section>
       )}
 
-      {/* STEP 4: SIZES, COLOURS & STOCK */}
+      {/* STEP 6: SEO & SHIPPING */}
+      {currentStep === 6 && (
+        <section className="bg-white rounded-2xl border border-[#E8E2D9] p-6 lg:p-8 shadow-xs space-y-6">
+          <div className="border-b border-[#E8E2D9] pb-4">
+            <h3 className="font-serif text-xl font-bold text-ink">
+              Step 6: SEO metadata & shipping information
+            </h3>
+            <p className="text-xs text-ink-muted mt-1">
+              Optional search engine metadata and dispatch weight/packaging notes for courier calculation.
+            </p>
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1">
+                SEO Meta Title
+              </label>
+              <input
+                type="text"
+                placeholder={productForm.name ? `${productForm.name} | VJ Collection` : 'Title tag for search engines'}
+                value={productForm.seo_title || ''}
+                onChange={(e) => setProductForm({ ...productForm, seo_title: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1">
+                Estimated Parcel Weight (kg)
+              </label>
+              <input
+                type="number"
+                step="0.05"
+                min="0.05"
+                placeholder="e.g. 0.5"
+                value={specs.shippingWeight || ''}
+                onChange={(e) => updateSpec('shippingWeight', e.target.value)}
+                className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1">
+                SEO Meta Description
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Concise search snippet (up to 155 characters)"
+                value={productForm.seo_description || ''}
+                onChange={(e) => setProductForm({ ...productForm, seo_description: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1">
+                Shipping & Packaging Note (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Dispatched in cushioned gift box within 24–48 hours"
+                value={specs.shippingNote || ''}
+                onChange={(e) => updateSpec('shippingNote', e.target.value)}
+                className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-6 border-t border-[#E8E2D9]">
+            <button
+              type="button"
+              onClick={() => void goToStep(5, false)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-ink-soft hover:text-ink border border-[#E8E2D9] text-xs font-semibold transition"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to Pricing</span>
+            </button>
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => void goToStep(7, true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] transition shadow-xs disabled:opacity-50"
+            >
+              <span>{isSaving ? 'Saving…' : 'Save & Continue to Preview'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* STEP 4: VARIANTS & STOCK */}
       {currentStep === 4 && (
         <section className="bg-white rounded-2xl border border-[#E8E2D9] p-6 lg:p-8 shadow-xs space-y-6">
           <div className="border-b border-[#E8E2D9] pb-4">
             <h3 className="font-serif text-xl font-bold text-ink">
-              Step 4: Sizes, colours & physical inventory
+              Step 4: Variants & physical inventory
             </h3>
             <p className="text-xs text-ink-muted mt-1">
               Select colours and {DEPARTMENTS.find((d) => d.id === currentDept)?.brand} sizes to generate full inventory combinations in 1 click, or add custom options.
@@ -2131,30 +2241,30 @@ export default function ProductWizard({
           <div className="flex items-center justify-between pt-6 border-t border-[#E8E2D9]">
             <button
               type="button"
-              onClick={() => setCurrentStep(3)}
+              onClick={() => void goToStep(3, false)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-ink-soft hover:text-ink border border-[#E8E2D9] text-xs font-semibold transition"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Back to Pricing</span>
+              <span>Back to Media</span>
             </button>
             <button
               type="button"
-              onClick={() => setCurrentStep(5)}
+              onClick={() => void goToStep(5, false)}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] transition shadow-xs"
             >
-              <span>Continue to Final Review</span>
+              <span>Continue to Pricing & Discounts</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         </section>
       )}
 
-      {/* STEP 5: REVIEW & PUBLISH */}
-      {currentStep === 5 && (
+      {/* STEP 7: PREVIEW & SAVE */}
+      {currentStep === 7 && (
         <section className="bg-white rounded-2xl border border-[#E8E2D9] p-6 lg:p-8 shadow-xs space-y-8">
           <div className="border-b border-[#E8E2D9] pb-4">
             <h3 className="font-serif text-xl font-bold text-ink">
-              Step 5: Review and publish to storefront
+              Step 7: Preview and publish to storefront
             </h3>
             <p className="text-xs text-ink-muted mt-1">
               Check your product's customer card and verify every department safety and quality requirement before going live.
@@ -2377,15 +2487,15 @@ export default function ProductWizard({
             </div>
           </div>
 
-          {/* Step 5 Back Action */}
+          {/* Step 7 Back Action */}
           <div className="pt-4 border-t border-[#E8E2D9]">
             <button
               type="button"
-              onClick={() => setCurrentStep(4)}
+              onClick={() => void goToStep(6, false)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-ink-soft hover:text-ink border border-[#E8E2D9] text-xs font-semibold transition"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Back to Sizes & Stock</span>
+              <span>Back to SEO & Shipping</span>
             </button>
           </div>
         </section>

@@ -107,7 +107,7 @@ export default function ProductPage() {
   const sizeLabel = isJewellery
     ? product.category.toLowerCase().includes('ring') || specs?.jewellery?.ringSize
       ? 'Ring Size'
-      : 'Option / Style'
+      : 'Size'
     : isWomenSuits
       ? 'Suit Cut / Length'
       : isHomeTextiles
@@ -337,7 +337,7 @@ export default function ProductPage() {
             {/* Colour / Finish Selector */}
             <div style={fadeInStyle(0.14)} className="pt-2 border-t border-espresso/8">
               <label className="text-xs font-semibold uppercase tracking-wider text-espresso block mb-2.5">
-                {isJewellery ? 'Finish / Tone' : 'Colour'}{' '}
+                Colour{' '}
                 {selectedColor && <span className="text-espresso-soft font-normal">&middot; {selectedColor}</span>}
               </label>
 

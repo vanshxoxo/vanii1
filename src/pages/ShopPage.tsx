@@ -358,9 +358,9 @@ export default function ShopPage() {
         </FilterSection>
       )}
 
-      {/* Color / Tone Swatches */}
+      {/* Color Swatches */}
       {allColors.length > 0 && (
-        <FilterSection title={activeDepartment === 'jewellery' ? 'Finish / Tone' : 'Colour'}>
+        <FilterSection title="Colour">
           <div className="flex flex-wrap gap-2.5">
             {allColors.map((color) => (
               <button
