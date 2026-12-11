@@ -367,11 +367,12 @@ export default function AdminPage() {
     setGallery(productGallery.data || []);
   }
 
-  async function saveProduct(event?: FormEvent) {
+  async function saveProduct(event?: FormEvent, statusOverride?: 'draft' | 'published' | 'archived') {
     event?.preventDefault();
     if (!supabase) return;
     setError('');
     setNotice('');
+    const effectiveStatus = statusOverride || productForm.status || 'draft';
     if (
       productForm.price.trim() &&
       (!Number.isFinite(Number(productForm.price)) || Number(productForm.price) <= 0)
@@ -389,7 +390,7 @@ export default function AdminPage() {
       return;
     }
     const prodType: Department = productForm.product_type || 'kids';
-    if (productForm.status === 'published') {
+    if (effectiveStatus === 'published') {
       const hasProductCategory = categoryIds.some((id) =>
         categories.some((category) => category.id === id && category.kind === 'product')
       );
@@ -449,7 +450,7 @@ export default function AdminPage() {
         return;
       }
     }
-    const publishAfterSave = productForm.status === 'published';
+    const publishAfterSave = effectiveStatus === 'published';
     const payload = {
       name: productForm.name.trim(),
       slug: productForm.slug.trim(),
@@ -460,7 +461,7 @@ export default function AdminPage() {
       size_measurements: productForm.size_measurements,
       price: productForm.price.trim() ? Number(productForm.price) : null,
       compare_at_price: productForm.compare_at_price.trim() ? Number(productForm.compare_at_price) : null,
-      status: publishAfterSave ? 'draft' : productForm.status,
+      status: publishAfterSave ? 'draft' : effectiveStatus,
       seo_title: productForm.seo_title || null,
       seo_description: productForm.seo_description || null,
       tags: productForm.tags,
@@ -528,8 +529,12 @@ export default function AdminPage() {
       }
     }
     setSelectedProduct(id);
-    setProductForm({ ...productForm, id });
-    report('Product details and collections saved successfully.');
+    setProductForm({ ...productForm, id, status: effectiveStatus });
+    report(
+      publishAfterSave
+        ? 'Product published to the live storefront!'
+        : 'Product details and collections saved successfully.'
+    );
     await loadAdminData();
   }
 

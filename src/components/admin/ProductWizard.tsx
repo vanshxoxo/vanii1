@@ -32,7 +32,7 @@ interface ProductWizardProps {
   setVariants?: React.Dispatch<React.SetStateAction<any[]>>;
   gallery: any[];
   media?: any[];
-  onSaveProduct: (e?: React.FormEvent) => Promise<void>;
+  onSaveProduct: (e?: React.FormEvent, statusOverride?: 'draft' | 'published' | 'archived') => Promise<void>;
   onAddVariant?: (e: React.FormEvent) => Promise<void>;
   onDeleteVariant: (variantId: string) => Promise<void>;
   onSaveVariant: (variant: any) => Promise<void>;
@@ -2310,9 +2310,7 @@ export default function ProductWizard({
                       onClick={(e) => {
                         setProductForm({ ...productForm, status: 'published' });
                         setIsSaving(true);
-                        setTimeout(() => {
-                          onSaveProduct(e).finally(() => setIsSaving(false));
-                        }, 50);
+                        onSaveProduct(e, 'published').finally(() => setIsSaving(false));
                       }}
                       disabled={isSaving}
                       className="w-full py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm transition shadow-sm flex items-center justify-center gap-2"
@@ -2335,7 +2333,7 @@ export default function ProductWizard({
                       onClick={(e) => {
                         setProductForm({ ...productForm, status: 'draft' });
                         setIsSaving(true);
-                        onSaveProduct(e).finally(() => setIsSaving(false));
+                        onSaveProduct(e, 'draft').finally(() => setIsSaving(false));
                       }}
                       disabled={isSaving}
                       className="w-full py-3 px-4 rounded-xl bg-ink hover:bg-ink-soft text-white font-semibold text-xs transition shadow-2xs flex items-center justify-center gap-2"
