@@ -789,63 +789,19 @@ export default function CheckoutPage() {
                         )}
                         <span>
                           {serviceability.serviceable
-                            ? `PIN ${serviceability.checkedPincode} is serviceable (${serviceability.couriers.length} live courier option${
-                                serviceability.couriers.length === 1 ? '' : 's'
-                              } from New Delhi 110055).`
+                            ? `Delivery available to PIN ${serviceability.checkedPincode}${
+                                serviceability.recommended_courier
+                                  ? ` · Est. ${serviceability.recommended_courier.estimated_delivery_days} day(s)${
+                                      serviceability.recommended_courier.etd
+                                        ? ` (Expected ${serviceability.recommended_courier.etd})`
+                                        : ''
+                                    }`
+                                  : ''
+                              }.`
                             : serviceability.error ||
                               `PIN ${serviceability.checkedPincode} is currently unserviceable. Please verify your PIN before paying.`}
                         </span>
                       </div>
-
-                      {serviceability.serviceable && serviceability.couriers.length > 0 && (
-                        <div className="space-y-2">
-                          <label className="block text-xs font-semibold uppercase tracking-wider text-charcoal">
-                            Select Courier Partner
-                          </label>
-                          <div className="grid gap-2">
-                            {serviceability.couriers.map((courier) => {
-                              const isRec =
-                                String(serviceability.recommended_courier?.id) === String(courier.id);
-                              const chosen = selectedCourierId === String(courier.id);
-                              return (
-                                <label
-                                  key={String(courier.id)}
-                                  className={`flex items-center justify-between gap-3 p-3 rounded-xl border text-xs cursor-pointer transition ${
-                                    chosen
-                                      ? 'border-charcoal bg-[#FAF7EE]'
-                                      : 'border-charcoal/15 bg-white hover:border-charcoal/40'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2.5">
-                                    <input
-                                      type="radio"
-                                      name="courierChoice"
-                                      checked={chosen}
-                                      onChange={() => setSelectedCourierId(String(courier.id))}
-                                      className="accent-charcoal"
-                                    />
-                                    <div>
-                                      <span className="font-semibold text-charcoal">{courier.name}</span>
-                                      {isRec && (
-                                        <span className="ml-2 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-bold uppercase tracking-wider">
-                                          Recommended
-                                        </span>
-                                      )}
-                                      <span className="block text-[11px] text-charcoal-soft mt-0.5">
-                                        Est. {courier.estimated_delivery_days} day(s)
-                                        {courier.etd ? ` · Expected ${courier.etd}` : ''}
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <span className="font-semibold text-charcoal shrink-0">
-                                    Carrier Cost ₹{Math.round(courier.rate)}
-                                  </span>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
                     </div>
                   )}
 
