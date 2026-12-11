@@ -101,19 +101,17 @@ function pendingProductApprovals(product: any): string[] {
   }
 
   const variants = product.product_variants || [];
-  const hasInventory =
-    variants.length > 0 &&
-    variants.every((variant: any) => {
-      const inventory = Array.isArray(variant.inventory) ? variant.inventory[0] : variant.inventory;
-      return (
-        variant.is_active &&
-        String(variant.sku || '').trim() &&
-        String(variant.size || '').trim() &&
-        String(variant.colour || '').trim() &&
-        inventory &&
-        Number.isFinite(Number(inventory.quantity_on_hand))
-      );
-    });
+  const hasInventory = variants.some((variant: any) => {
+    const inventory = Array.isArray(variant.inventory) ? variant.inventory[0] : variant.inventory;
+    return (
+      variant.is_active &&
+      String(variant.sku || '').trim() &&
+      String(variant.size || '').trim() &&
+      String(variant.colour || '').trim() &&
+      inventory &&
+      Number.isFinite(Number(inventory.quantity_on_hand))
+    );
+  });
   if (!hasInventory) missing.push('verified sizes, colours, SKUs and stock');
   const assets = (product.product_media || [])
     .map((link: any) =>
@@ -397,20 +395,19 @@ export default function AdminPage() {
       const hasAgeCategory = categoryIds.some((id) =>
         categories.some((category) => category.id === id && category.kind === 'age')
       );
-      const hasCompleteVariants =
-        variants.length > 0 &&
-        variants.every((variant) => {
-          const inventory = Array.isArray(variant.inventory)
-            ? variant.inventory[0]
-            : variant.inventory;
-          return (
-            String(variant.sku || '').trim() &&
-            String(variant.size || '').trim() &&
-            String(variant.colour || '').trim() &&
-            inventory &&
-            Number.isFinite(Number(inventory.quantity_on_hand))
-          );
-        });
+      const hasCompleteVariants = variants.some((variant) => {
+        const inventory = Array.isArray(variant.inventory)
+          ? variant.inventory[0]
+          : variant.inventory;
+        return (
+          variant.is_active &&
+          String(variant.sku || '').trim() &&
+          String(variant.size || '').trim() &&
+          String(variant.colour || '').trim() &&
+          inventory &&
+          Number.isFinite(Number(inventory.quantity_on_hand))
+        );
+      });
       const hasAuthorizedProductImage = gallery.some((link) => {
         const asset = Array.isArray(link.media_assets) ? link.media_assets[0] : link.media_assets;
         return (
@@ -535,7 +532,7 @@ export default function AdminPage() {
         ? 'Product published to the live storefront!'
         : 'Product details and collections saved successfully.'
     );
-    await loadAdminData();
+    await Promise.all([loadAdminData(), selectProduct(id)]);
   }
 
   async function duplicateProduct(sourceId: string) {

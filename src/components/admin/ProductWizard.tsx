@@ -1355,10 +1355,21 @@ export default function ProductWizard({
             </span>
             <button
               type="button"
-              onClick={() => setCurrentStep(2)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] transition shadow-xs"
+              disabled={isSaving}
+              onClick={async () => {
+                if (productForm.name?.trim() && productForm.slug?.trim()) {
+                  setIsSaving(true);
+                  try {
+                    await onSaveProduct(undefined, productForm.status === 'published' ? 'published' : 'draft');
+                  } finally {
+                    setIsSaving(false);
+                  }
+                }
+                setCurrentStep(2);
+              }}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] transition shadow-xs disabled:opacity-50"
             >
-              <span>Continue to Photos</span>
+              <span>{isSaving ? 'Saving…' : 'Save & Continue to Photos'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
