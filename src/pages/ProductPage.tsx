@@ -57,6 +57,7 @@ export default function ProductPage() {
   const [etaLoading, setEtaLoading] = useState(false);
   const [etaResult, setEtaResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [recentSlugs, setRecentSlugs] = useState<string[]>([]);
+  const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const { freeShippingThreshold } = usePublicStoreSettings();
 
   const canonicalPath = product ? `/product/${product.slug}` : '/shop';
@@ -322,13 +323,24 @@ export default function ProductPage() {
           ]}
         />
 
-        <div className="mt-8 grid lg:grid-cols-12 gap-10 lg:gap-14">
-          {/* Left: Gallery Column */}
+        <div className="mt-8 grid lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+          {/* Left: Gallery Column (sticky on desktop, zero stretched empty space) */}
           <div
-            className="lg:col-span-7 flex flex-col-reverse sm:flex-row gap-4 focus:outline-none"
+            className="lg:col-span-7 lg:sticky lg:top-28 flex flex-col-reverse sm:flex-row gap-4 items-start focus:outline-none"
             style={fadeInStyle(0)}
             tabIndex={0}
             aria-label="Product gallery — use Left and Right arrow keys to browse media"
+            onTouchStart={(e) => setTouchStartX(e.touches[0]?.clientX ?? null)}
+            onTouchEnd={(e) => {
+              if (touchStartX === null) return;
+              const endX = e.changedTouches[0]?.clientX ?? touchStartX;
+              const diff = touchStartX - endX;
+              const count = product.media?.length || product.images.length;
+              if (count > 1 && Math.abs(diff) > 40) {
+                setActiveImage((i) => (diff > 0 ? (i + 1) % count : (i - 1 + count) % count));
+              }
+              setTouchStartX(null);
+            }}
             onKeyDown={(e) => {
               const count = product.media?.length || product.images.length;
               if (count <= 1) return;
@@ -392,8 +404,15 @@ export default function ProductPage() {
                   )}
 
                   {/* Main Stage Media */}
-                  <div className="flex-1 relative overflow-hidden rounded-3xl bg-white border border-espresso/10 shadow-xs group">
-                    <div className="aspect-[4/5] relative bg-linen">
+                  <div className="flex-1 self-start w-full relative overflow-hidden rounded-3xl bg-white border border-espresso/10 shadow-xs group">
+                    <div
+                      className={`aspect-[4/5] relative bg-linen ${
+                        galleryMedia[activeImage]?.type !== 'video' ? 'cursor-zoom-in' : ''
+                      }`}
+                      onClick={() => {
+                        if (galleryMedia[activeImage]?.type !== 'video') setLightboxOpen(true);
+                      }}
+                    >
                       {galleryMedia.map((item, i) =>
                         item.type === 'video' ? (
                           <video
@@ -654,12 +673,12 @@ export default function ProductPage() {
 
             {/* Primary Action Buttons */}
             <div className="space-y-2.5 pt-2" style={fadeInStyle(0.26)}>
-              <div className="flex gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 <Button
                   variant="forest"
                   size="lg"
                   magnetic
-                  className="flex-1 group py-4 rounded-full shadow-sm"
+                  className="w-full group py-3.5 rounded-full shadow-sm"
                   onClick={handleAddToCart}
                   disabled={!product.inStock || (Boolean(product.variants?.length) && !selectedVariant?.available)}
                 >
@@ -675,32 +694,38 @@ export default function ProductPage() {
                 <Button
                   variant="primary"
                   size="lg"
-                  className="flex-1 py-4 rounded-full shadow-sm"
+                  className="w-full py-3.5 rounded-full shadow-sm"
                   onClick={handleBuyNow}
                   disabled={!product.inStock || (Boolean(product.variants?.length) && !selectedVariant?.available)}
                 >
                   <Zap size={16} />
                   <span>Buy Now</span>
                 </Button>
+              </div>
+
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => toggleWishlist(product.id, product.name)}
                   aria-label={wished ? 'Remove from wishlist' : 'Add to wishlist'}
-                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border transition-all duration-300 ${
+                  className={`flex-1 inline-flex h-11 items-center justify-center gap-2 rounded-full border text-xs font-semibold uppercase tracking-wider transition-all duration-300 ${
                     wished
                       ? 'border-terracotta bg-terracotta text-white shadow-xs'
                       : 'border-espresso/15 bg-white text-espresso hover:border-espresso'
                   }`}
                 >
-                  <Heart size={19} fill={wished ? 'currentColor' : 'none'} className={wished ? 'animate-wiggle' : ''} />
+                  <Heart size={16} fill={wished ? 'currentColor' : 'none'} className={wished ? 'animate-wiggle' : ''} />
+                  <span>{wished ? 'Saved to Wishlist' : 'Wishlist'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleShare()}
+                  onClick={() => setShareOpen((prev) => !prev)}
                   aria-label="Share product"
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-espresso/15 bg-white text-espresso hover:border-espresso transition-all"
+                  aria-expanded={shareOpen}
+                  className="flex-1 inline-flex h-11 items-center justify-center gap-2 rounded-full border border-espresso/15 bg-white text-espresso text-xs font-semibold uppercase tracking-wider hover:border-espresso transition-all"
                 >
-                  <Share2 size={18} />
+                  <Share2 size={16} />
+                  <span>Share</span>
                 </button>
               </div>
 
@@ -712,8 +737,18 @@ export default function ProductPage() {
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-linen text-espresso font-medium hover:bg-espresso/10 transition"
                   >
                     {copiedLink ? <Check size={13} className="text-forest" /> : <Copy size={13} />}
-                    <span>{copiedLink ? 'Link Copied!' : 'Copy Link'}</span>
+                    <span>{copiedLink ? 'Link copied' : 'Copy Link'}</span>
                   </button>
+                  {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleShare()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-espresso text-ivory font-medium hover:bg-espresso/90 transition"
+                    >
+                      <Share2 size={13} />
+                      <span>Device Share</span>
+                    </button>
+                  )}
                   <a
                     href={`https://wa.me/?text=${encodeURIComponent(`Discover ${product.name} at VJ Collection. ${canonicalUrl}`)}`}
                     target="_blank"

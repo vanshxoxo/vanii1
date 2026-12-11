@@ -28,7 +28,6 @@ export default function Header() {
   const [scrolled, setScrolled] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<Department | null>(null);
   const headerRef = useRef<HTMLElement>(null);
-  const dropdownTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const announcement = useCmsSection('announcement');
 
   useEffect(() => {
@@ -42,25 +41,23 @@ export default function Header() {
     setActiveDropdown(null);
   }, [location.pathname, location.search]);
 
-  // Close on Escape key press
+  // Close on Escape key press or outside click
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setActiveDropdown(null);
     };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setActiveDropdown(null);
+      }
+    };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
   }, []);
-
-  const handleMouseEnter = (deptId: Department) => {
-    if (dropdownTimeoutRef.current) clearTimeout(dropdownTimeoutRef.current);
-    setActiveDropdown(deptId);
-  };
-
-  const handleMouseLeave = () => {
-    dropdownTimeoutRef.current = setTimeout(() => {
-      setActiveDropdown(null);
-    }, 180);
-  };
 
   const isDeptActive = (deptId: Department) => {
     // 1. Check shop / products query
@@ -120,7 +117,6 @@ export default function Header() {
         className={`sticky top-0 z-50 bg-[#F6F2E9] transition-shadow duration-300 ${
           scrolled ? 'shadow-md border-b border-espresso/12' : 'border-b border-espresso/8'
         }`}
-        onMouseLeave={handleMouseLeave}
       >
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           {/* Upper Nav Row: Quick Links, Master Brand Wordmark, Actions */}
@@ -231,10 +227,12 @@ export default function Header() {
                 <div
                   key={dept.id}
                   className="relative py-1"
-                  onMouseEnter={() => handleMouseEnter(dept.id)}
                 >
-                  <Link
-                    to={dept.landingPath}
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-haspopup="true"
+                    onClick={() => setActiveDropdown((prev) => (prev === dept.id ? null : dept.id))}
                     className={`inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em] font-medium transition-all ${
                       active || isOpen
                         ? 'text-espresso font-semibold'
@@ -250,7 +248,7 @@ export default function Header() {
                       size={12}
                       className={`transition-transform duration-200 ${isOpen ? 'rotate-180 text-espresso' : 'text-espresso-light'}`}
                     />
-                  </Link>
+                  </button>
 
                   {/* Underline Indicator */}
                   <span
@@ -268,14 +266,10 @@ export default function Header() {
           </nav>
         </div>
 
-        {/* 3. The Mega Menu Dropdown Panel (100% Solid Opaque Luxury Panel) */}
+        {/* 3. The Mega Menu Dropdown Panel (Click-triggered only) */}
         {activeDropdown && (
           <div
             className="absolute left-0 right-0 top-full bg-[#F6F2E9] border-b border-espresso/15 shadow-2xl z-50 animate-slide-down"
-            onMouseEnter={() => {
-              if (dropdownTimeoutRef.current) clearTimeout(dropdownTimeoutRef.current);
-            }}
-            onMouseLeave={handleMouseLeave}
           >
             <div className="mx-auto max-w-7xl px-6 lg:px-8 py-8">
               {departments
