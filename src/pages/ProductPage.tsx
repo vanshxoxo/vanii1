@@ -541,11 +541,6 @@ export default function ProductPage() {
                     Out of Stock · Restocking Soon
                   </span>
                 )}
-                {selectedVariant?.sku && (
-                  <span className="text-[11px] font-mono text-espresso-light px-2.5 py-1 rounded-full bg-white border border-espresso/10">
-                    SKU: {selectedVariant.sku}
-                  </span>
-                )}
               </div>
             </div>
 

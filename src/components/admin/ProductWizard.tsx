@@ -287,6 +287,7 @@ export default function ProductWizard({
   const handleSaveSimpleInventory = async () => {
     setIsGeneratingMatrix(true);
     try {
+      updateSpec('explicitVariants', false);
       const stock = Math.max(0, parseInt(simpleStockInput, 10) || 0);
       await onGenerateMatrix(['Standard'], [{ name: 'Default', hex: '#D4AF37' }], stock, true);
     } finally {
@@ -299,6 +300,7 @@ export default function ProductWizard({
     if (matrixSizes.length === 0 && matrixColours.length === 0) return;
     setIsGeneratingMatrix(true);
     try {
+      updateSpec('explicitVariants', true);
       const stock = Math.max(0, parseInt(matrixStockInput, 10) || 0);
       const effectiveSizes = matrixSizes.length > 0 ? matrixSizes : ['Standard'];
       const effectiveColours =

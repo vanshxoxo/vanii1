@@ -95,10 +95,17 @@ export function useCatalog(): CatalogResult {
         const images = [...imagePairsByUrl.values()];
         const media = [...mediaItemsByUrl.values()];
         const PLACEHOLDER_OPTIONS = new Set(['default', 'standard', 'standard set', 'one size', 'free size', 'n/a', 'na']);
+        const LEGACY_JEWELLERY_MATRIX_SIZES = new Set(['standard set', 'one size', 'size 6']);
         const availableVariants = variants.filter((v: any) => availability.get(v.id) === true);
         const rawColors = [...new Map(variants.map((variant: any) => [variant.colour, { name: variant.colour, hex: variant.colour_hex || undefined }])).values()] as Product['colors'];
         const rawSizes = [...new Set(variants.map((variant: any) => variant.size))] as string[];
-        const isSingleActiveSku = variants.length <= 1 || availableVariants.length <= 1;
+        const isLegacyAutoMatrix =
+          resolvedDepartment === 'jewellery' &&
+          !row.specifications?.explicitVariants &&
+          rawSizes.length > 0 &&
+          rawSizes.every((s) => LEGACY_JEWELLERY_MATRIX_SIZES.has(String(s).trim().toLowerCase())) &&
+          rawSizes.some((s) => ['standard set', 'one size'].includes(String(s).trim().toLowerCase()));
+        const isSingleActiveSku = variants.length <= 1 || availableVariants.length <= 1 || isLegacyAutoMatrix;
         const hasOnlyPlaceholderColor =
           isSingleActiveSku ||
           (rawColors.length <= 1 && (!rawColors[0] || PLACEHOLDER_OPTIONS.has(String(rawColors[0].name).trim().toLowerCase())));
