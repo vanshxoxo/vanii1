@@ -32,7 +32,7 @@ interface ProductWizardProps {
   setVariants?: React.Dispatch<React.SetStateAction<any[]>>;
   gallery: any[];
   media?: any[];
-  onSaveProduct: (e: React.FormEvent) => Promise<void>;
+  onSaveProduct: (e?: React.FormEvent) => Promise<void>;
   onAddVariant?: (e: React.FormEvent) => Promise<void>;
   onDeleteVariant: (variantId: string) => Promise<void>;
   onSaveVariant: (variant: any) => Promise<void>;
@@ -1617,8 +1617,11 @@ export default function ProductWizard({
                   </span>
                   <input
                     type="number"
+                    min="1"
+                    step="0.01"
                     placeholder="990"
                     value={productForm.price}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
                     className="w-full pl-8 pr-3.5 py-2.5 text-sm font-semibold rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
                     required
@@ -1639,8 +1642,11 @@ export default function ProductWizard({
                   </span>
                   <input
                     type="number"
+                    min="1"
+                    step="0.01"
                     placeholder="1290"
                     value={productForm.compare_at_price}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => setProductForm({ ...productForm, compare_at_price: e.target.value })}
                     className="w-full pl-8 pr-3.5 py-2.5 text-sm font-semibold rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
                   />
@@ -1758,10 +1764,21 @@ export default function ProductWizard({
             </button>
             <button
               type="button"
-              onClick={() => setCurrentStep(4)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] transition shadow-xs"
+              disabled={isSaving}
+              onClick={async () => {
+                if (productForm.name?.trim() && productForm.slug?.trim()) {
+                  setIsSaving(true);
+                  try {
+                    await onSaveProduct();
+                  } finally {
+                    setIsSaving(false);
+                  }
+                }
+                setCurrentStep(4);
+              }}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] transition shadow-xs disabled:opacity-50"
             >
-              <span>Continue to Sizes & Stock</span>
+              <span>{isSaving ? 'Saving…' : 'Save & Continue to Sizes & Stock'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

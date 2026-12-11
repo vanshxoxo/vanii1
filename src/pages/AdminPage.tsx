@@ -367,14 +367,23 @@ export default function AdminPage() {
     setGallery(productGallery.data || []);
   }
 
-  async function saveProduct(event: FormEvent) {
-    event.preventDefault();
+  async function saveProduct(event?: FormEvent) {
+    event?.preventDefault();
     if (!supabase) return;
     setError('');
     setNotice('');
     if (
+      productForm.price.trim() &&
+      (!Number.isFinite(Number(productForm.price)) || Number(productForm.price) <= 0)
+    ) {
+      fail('Selling price must be a valid amount greater than ₹0.');
+      return;
+    }
+    if (
       productForm.compare_at_price.trim() &&
-      (!productForm.price.trim() || Number(productForm.compare_at_price) < Number(productForm.price))
+      (!productForm.price.trim() ||
+        !Number.isFinite(Number(productForm.compare_at_price)) ||
+        Number(productForm.compare_at_price) < Number(productForm.price))
     ) {
       fail('A compare-at price needs a verified base price and must be at least as high.');
       return;
@@ -450,7 +459,7 @@ export default function AdminPage() {
       care_instructions: productForm.care_instructions,
       size_measurements: productForm.size_measurements,
       price: productForm.price.trim() ? Number(productForm.price) : null,
-      compare_at_price: productForm.compare_at_price ? Number(productForm.compare_at_price) : null,
+      compare_at_price: productForm.compare_at_price.trim() ? Number(productForm.compare_at_price) : null,
       status: publishAfterSave ? 'draft' : productForm.status,
       seo_title: productForm.seo_title || null,
       seo_description: productForm.seo_description || null,
@@ -761,7 +770,10 @@ export default function AdminPage() {
         colour: variant.colour,
         colour_hex: variant.colour_hex || null,
         sku: variant.sku,
-        price_override: variant.price_override === '' ? null : Number(variant.price_override),
+        price_override:
+          variant.price_override === '' || variant.price_override == null
+            ? null
+            : Number(variant.price_override),
         is_active: variant.is_active,
       })
       .eq('id', variant.id);
