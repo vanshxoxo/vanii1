@@ -95,13 +95,17 @@ export function useCatalog(): CatalogResult {
         const images = [...imagePairsByUrl.values()];
         const media = [...mediaItemsByUrl.values()];
         const PLACEHOLDER_OPTIONS = new Set(['default', 'standard', 'standard set', 'one size', 'free size', 'n/a', 'na']);
+        const availableVariants = variants.filter((v: any) => availability.get(v.id) === true);
         const rawColors = [...new Map(variants.map((variant: any) => [variant.colour, { name: variant.colour, hex: variant.colour_hex || undefined }])).values()] as Product['colors'];
         const rawSizes = [...new Set(variants.map((variant: any) => variant.size))] as string[];
+        const isSingleActiveSku = variants.length <= 1 || availableVariants.length <= 1;
         const hasOnlyPlaceholderColor =
-          rawColors.length <= 1 && (!rawColors[0] || PLACEHOLDER_OPTIONS.has(String(rawColors[0].name).trim().toLowerCase()));
+          isSingleActiveSku ||
+          (rawColors.length <= 1 && (!rawColors[0] || PLACEHOLDER_OPTIONS.has(String(rawColors[0].name).trim().toLowerCase())));
         const hasOnlyPlaceholderSize =
-          rawSizes.length <= 1 && (!rawSizes[0] || PLACEHOLDER_OPTIONS.has(String(rawSizes[0]).trim().toLowerCase()));
-        const isSimpleProduct = variants.length <= 1 && hasOnlyPlaceholderColor && hasOnlyPlaceholderSize;
+          isSingleActiveSku ||
+          (rawSizes.length <= 1 && (!rawSizes[0] || PLACEHOLDER_OPTIONS.has(String(rawSizes[0]).trim().toLowerCase())));
+        const isSimpleProduct = isSingleActiveSku;
         const colors = hasOnlyPlaceholderColor ? [] : rawColors;
         const sizes = hasOnlyPlaceholderSize ? [] : rawSizes;
         const collections = (row.collection_products || []).map((entry: any) => entry.collections?.slug);

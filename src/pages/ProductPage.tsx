@@ -175,8 +175,10 @@ export default function ProductPage() {
     product.variants?.[0];
   const displayPrice = selectedVariant?.price ?? product.price;
 
-  const showColorSelector = !product.isSimpleProduct && product.colors.length > 1;
-  const showSizeSelector = !product.isSimpleProduct && product.sizes.length > 1;
+  const activeAvailableVariants = (product.variants || []).filter((v) => v.available !== false);
+  const isSinglePurchasableSku = (product.variants?.length ?? 0) <= 1 || activeAvailableVariants.length <= 1;
+  const showColorSelector = !isSinglePurchasableSku && !product.isSimpleProduct && product.colors.length > 1;
+  const showSizeSelector = !isSinglePurchasableSku && !product.isSimpleProduct && product.sizes.length > 1;
 
   const switchMediaForVariant = (nextColor?: string | null, nextSize?: string | null) => {
     if (!product.media?.length || !product.variants?.length) return;
