@@ -742,19 +742,36 @@ export default function AdminPage() {
     setTab('products');
   }
 
-  async function quickToggleStatus(newStatus: 'draft' | 'archived') {
-    if (!supabase || !selectedProduct) return;
+  async function quickToggleStatus(newStatus: 'draft' | 'published' | 'archived', targetId?: string) {
+    const id = targetId || selectedProduct;
+    if (!supabase || !id) return;
+    setError('');
+    setNotice('');
+    const updatePayload: { status: 'draft' | 'published' | 'archived'; published_at?: string | null } = {
+      status: newStatus,
+    };
+    if (newStatus === 'published') {
+      updatePayload.published_at = new Date().toISOString();
+    } else if (newStatus === 'draft') {
+      updatePayload.published_at = null;
+    }
     const { error: updateError } = await supabase
       .from('products')
-      .update({ status: newStatus })
-      .eq('id', selectedProduct);
+      .update(updatePayload)
+      .eq('id', id);
     if (updateError) {
       fail(updateError.message);
       return;
     }
-    report(`Product status set to ${newStatus}.`);
+    report(
+      newStatus === 'published'
+        ? 'Product published to the live storefront!'
+        : `Product status set to ${newStatus}.`
+    );
     await loadAdminData();
-    await selectProduct(selectedProduct);
+    if (selectedProduct === id) {
+      await selectProduct(id);
+    }
   }
 
   async function addVariant(event: FormEvent) {

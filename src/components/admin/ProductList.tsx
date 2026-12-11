@@ -24,7 +24,7 @@ interface ProductListProps {
   onNewProduct: (department?: Department) => void;
   onDuplicateProduct: (id: string) => Promise<void> | void;
   onDeleteProduct: (id: string) => Promise<void> | void;
-  onQuickToggleStatus?: (status: 'draft' | 'archived') => Promise<void> | void;
+  onQuickToggleStatus?: (status: 'draft' | 'published' | 'archived', productId?: string) => Promise<void> | void;
 }
 
 const DEPARTMENT_OPTIONS: { id: Department; label: string; desc: string; icon: string; brand: string; badgeClass: string }[] = [
@@ -70,6 +70,7 @@ export default function ProductList({
   onNewProduct,
   onDuplicateProduct,
   onDeleteProduct,
+  onQuickToggleStatus,
 }: ProductListProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft' | 'review' | 'archived'>('all');
@@ -513,6 +514,20 @@ export default function ProductList({
                           >
                             <Copy className={`w-3.5 h-3.5 ${isDuplicating ? 'animate-pulse' : ''}`} />
                           </button>
+
+                          {p.status !== 'published' && onQuickToggleStatus && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onQuickToggleStatus('published', p.id);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold transition"
+                              title="Publish product to live storefront"
+                            >
+                              Publish
+                            </button>
+                          )}
 
                           {p.status === 'published' && (
                             <a

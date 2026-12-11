@@ -42,7 +42,7 @@ interface ProductWizardProps {
   onSetPrimaryMedia: (linkId: string) => Promise<void>;
   onReorderProductMedia?: (linkId: string, direction: 'up' | 'down') => Promise<void>;
   onGenerateMatrix: (sizes: string[], colours: { name: string; hex: string }[], defaultStock: number) => Promise<void>;
-  onQuickToggleStatus: (status: 'draft' | 'archived') => Promise<void>;
+  onQuickToggleStatus: (status: 'draft' | 'published' | 'archived') => Promise<void>;
   onBackToList: () => void;
   pendingApprovals: (prod: any) => string[];
 }
@@ -425,16 +425,35 @@ export default function ProductWizard({
             </button>
           )}
 
+          {canPublish && productForm.status !== 'published' && (
+            <button
+              type="button"
+              onClick={(e) => {
+                setProductForm({ ...productForm, status: 'published' });
+                setIsSaving(true);
+                onSaveProduct(e, 'published').finally(() => setIsSaving(false));
+              }}
+              disabled={isSaving}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-700 text-white hover:bg-emerald-800 transition shadow-2xs"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Publish Live</span>
+            </button>
+          )}
+
           <button
+            type="button"
             onClick={(e) => {
               setIsSaving(true);
-              onSaveProduct(e).finally(() => setIsSaving(false));
+              onSaveProduct(e, productForm.status === 'published' ? 'published' : 'draft').finally(() =>
+                setIsSaving(false)
+              );
             }}
             disabled={isSaving}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-ink text-white hover:bg-ink-soft transition shadow-2xs"
           >
             <Save className={`w-3.5 h-3.5 ${isSaving ? 'animate-spin' : ''}`} />
-            <span>Save Draft</span>
+            <span>{productForm.status === 'published' ? 'Save Changes' : 'Save Draft'}</span>
           </button>
         </div>
       </div>
