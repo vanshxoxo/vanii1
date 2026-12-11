@@ -37,9 +37,10 @@ interface ProductWizardProps {
   onDeleteVariant: (variantId: string) => Promise<void>;
   onSaveVariant: (variant: any) => Promise<void>;
   onUploadFile: (file: File, purpose: string) => Promise<any>;
-  onAttachMediaToProduct: (assetId: string, variantId?: string) => Promise<void>;
+  onAttachMediaToProduct: (assetId: string, variantId?: string, linkId?: string) => Promise<void>;
   onRemoveProductMedia: (linkId: string) => Promise<void>;
   onSetPrimaryMedia: (linkId: string) => Promise<void>;
+  onReorderProductMedia?: (linkId: string, direction: 'up' | 'down') => Promise<void>;
   onGenerateMatrix: (sizes: string[], colours: { name: string; hex: string }[], defaultStock: number) => Promise<void>;
   onQuickToggleStatus: (status: 'draft' | 'archived') => Promise<void>;
   onBackToList: () => void;
@@ -154,6 +155,7 @@ export default function ProductWizard({
   onAttachMediaToProduct,
   onRemoveProductMedia,
   onSetPrimaryMedia,
+  onReorderProductMedia,
   onGenerateMatrix,
   onQuickToggleStatus,
   onBackToList,
@@ -252,11 +254,16 @@ export default function ProductWizard({
     setProductForm({ ...productForm, tags: updated });
   };
 
-  // Handle Photo Upload
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    setUploadProgress(`Uploading ${files.length} photo(s)...`);
+  const [isDraggingMedia, setIsDraggingMedia] = useState(false);
+
+  const processSelectedFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    if (!productForm.id) {
+      setUploadProgress('Upload error: Save the product draft first before uploading gallery media.');
+      return;
+    }
+    setUploadProgress(`Uploading ${files.length} file(s)...`);
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
@@ -268,7 +275,28 @@ export default function ProductWizard({
       }
       setUploadProgress('');
     } catch (err: any) {
-      setUploadProgress(`Upload error: ${err.message}`);
+      setUploadProgress(`Upload error: ${err?.message || 'Upload failed.'}`);
+    }
+  };
+
+  // Handle Photo / Video Upload
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    try {
+      if (files && files.length > 0) {
+        await processSelectedFiles(files);
+      }
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleDropFiles = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingMedia(false);
+    if (e.dataTransfer?.files?.length) {
+      await processSelectedFiles(e.dataTransfer.files);
     }
   };
 
@@ -1357,26 +1385,51 @@ export default function ProductWizard({
           </div>
 
           {/* Upload Dropzone */}
-          <div className="border-2 border-dashed border-[#E8E2D9] hover:border-clay/60 bg-[#FAF7F0] rounded-2xl p-8 text-center transition">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDraggingMedia(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDraggingMedia(false);
+            }}
+            onDrop={handleDropFiles}
+            className={`border-2 border-dashed rounded-2xl p-8 text-center transition ${
+              isDraggingMedia
+                ? 'border-clay bg-clay/5'
+                : 'border-[#E8E2D9] hover:border-clay/60 bg-[#FAF7F0]'
+            }`}
+          >
             <Upload className="w-8 h-8 mx-auto text-clay mb-2" />
             <p className="font-serif font-bold text-sm text-ink">
-              Drag and drop product photos here, or browse files
+              Drag and drop product photos or videos here, or browse files
             </p>
             <p className="text-xs text-ink-muted mt-1">
-              Supports high-resolution JPEG, PNG, and WebP images. Delivered fast via ImageKit.
+              Supports JPEG, PNG, WebP, AVIF, GIF up to 20 MB and MP4 / WebM videos up to 100 MB. Delivered fast via ImageKit.
             </p>
             <label className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-[#E8E2D9] hover:border-clay text-ink text-xs font-semibold cursor-pointer shadow-2xs transition">
               <span>Choose Files</span>
               <input
                 type="file"
                 multiple
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,image/avif,image/gif,video/mp4,video/webm"
                 onChange={handleFileUpload}
                 className="hidden"
               />
             </label>
             {uploadProgress && (
-              <p className="text-xs font-medium text-clay mt-3 animate-pulse">{uploadProgress}</p>
+              <p
+                className={`text-xs font-medium mt-3 ${
+                  uploadProgress.startsWith('Upload error:')
+                    ? 'text-rose-700'
+                    : 'text-clay animate-pulse'
+                }`}
+              >
+                {uploadProgress}
+              </p>
             )}
           </div>
 
@@ -1384,43 +1437,59 @@ export default function ProductWizard({
           <div className="space-y-3 pt-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-ink uppercase tracking-wider">
-                Gallery ({gallery.length} photo{gallery.length === 1 ? '' : 's'})
+                Gallery ({gallery.length} item{gallery.length === 1 ? '' : 's'})
               </span>
               <span className="text-xs text-ink-muted">
-                Star a photo to set it as the storefront cover
+                Star an image to set the storefront cover · Use arrows to reorder
               </span>
             </div>
 
             {gallery.length === 0 ? (
               <div className="p-8 text-center bg-[#FAF7F0] rounded-xl border border-[#E8E2D9] text-xs text-ink-muted">
-                No photos attached yet. Upload photos above to display them here.
+                No photos or videos attached yet. Upload media above to display it here.
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {gallery.map((item) => {
+                {gallery.map((item, idx) => {
                   const asset = Array.isArray(item.media_assets)
                     ? item.media_assets[0]
                     : item.media_assets;
                   if (!asset) return null;
-                  const url = publicMediaUrl(asset, 400);
+                  const isVideo = asset.resource_type === 'video';
+                  const url = publicMediaUrl(asset, isVideo ? undefined : 400);
 
                   return (
                     <div
                       key={item.id}
                       className={`group relative rounded-xl border overflow-hidden bg-[#FAF7F0] flex flex-col justify-between transition ${
-                        item.is_primary ? 'border-clay ring-2 ring-clay/40 shadow-xs' : 'border-[#E8E2D9]'
+                        item.is_primary && !isVideo ? 'border-clay ring-2 ring-clay/40 shadow-xs' : 'border-[#E8E2D9]'
                       }`}
                     >
                       <div className="relative aspect-square">
-                        <img
-                          src={url}
-                          alt={item.alt_text || 'Product photograph'}
-                          className="w-full h-full object-cover"
-                        />
-                        {item.is_primary && (
+                        {isVideo ? (
+                          <video
+                            src={url}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-cover bg-black"
+                          />
+                        ) : (
+                          <img
+                            src={url}
+                            alt={item.alt_text || 'Product photograph'}
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                        {item.is_primary && !isVideo && (
                           <div className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-clay text-white text-[10px] font-bold shadow-xs flex items-center gap-1">
                             <Star className="w-3 h-3 fill-white" />
                             <span>Cover</span>
+                          </div>
+                        )}
+                        {isVideo && (
+                          <div className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-bold shadow-xs">
+                            VIDEO{asset.duration_seconds ? ` · ${asset.duration_seconds}s` : ''}
                           </div>
                         )}
                       </div>
@@ -1435,7 +1504,7 @@ export default function ProductWizard({
                             value={item.variant_id || ''}
                             onChange={async (e) => {
                               const vId = e.target.value || null;
-                              await onAttachMediaToProduct(item.asset_id, vId || undefined);
+                              await onAttachMediaToProduct(item.asset_id, vId || undefined, item.id);
                             }}
                             className="w-full text-xs p-1 rounded-lg border border-[#E8E2D9] bg-[#FAF7F0] text-ink"
                           >
@@ -1449,8 +1518,8 @@ export default function ProductWizard({
                         </div>
 
                         {/* Action buttons */}
-                        <div className="flex items-center justify-between pt-1">
-                          {!item.is_primary && (
+                        <div className="flex items-center justify-between pt-1 gap-1">
+                          {!item.is_primary && !isVideo && (
                             <button
                               type="button"
                               onClick={() => onSetPrimaryMedia(item.id)}
@@ -1460,14 +1529,38 @@ export default function ProductWizard({
                               <span>Set cover</span>
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => onRemoveProductMedia(item.id)}
-                            className="ml-auto p-1 rounded text-ink-muted hover:text-rose-600 transition"
-                            title="Remove photo from product"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="ml-auto flex items-center gap-1">
+                            {onReorderProductMedia && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => onReorderProductMedia(item.id, 'up')}
+                                  className="p-1 rounded text-ink-muted hover:text-ink disabled:opacity-30 transition"
+                                  title="Move earlier in gallery"
+                                >
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === gallery.length - 1}
+                                  onClick={() => onReorderProductMedia(item.id, 'down')}
+                                  className="p-1 rounded text-ink-muted hover:text-ink disabled:opacity-30 transition"
+                                  title="Move later in gallery"
+                                >
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onRemoveProductMedia(item.id)}
+                              className="p-1 rounded text-ink-muted hover:text-rose-600 transition"
+                              title="Remove media from product"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>

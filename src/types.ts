@@ -86,6 +86,13 @@ export interface Product {
   colors: ColorOption[];
   images: string[];
   imageSrcSets?: string[];
+  media?: {
+    url: string;
+    type: 'image' | 'video';
+    srcSet?: string;
+    alt?: string;
+    durationSeconds?: number | null;
+  }[];
   description: string;
   fabric: string;
   material?: string;

@@ -328,7 +328,7 @@ export default function AdminPage() {
       supabase
         .from('product_media')
         .select(
-          'id,asset_id,variant_id,display_order,is_primary,alt_text,view_label,media_assets(id,provider,purpose,lifecycle_status,delivery_url,external_url,resource_type,format,original_filename,width,height,file_size_bytes)'
+          'id,asset_id,variant_id,display_order,is_primary,alt_text,view_label,media_assets(id,provider,purpose,lifecycle_status,delivery_url,external_url,resource_type,format,original_filename,width,height,file_size_bytes,duration_seconds)'
         )
         .eq('product_id', id)
         .order('display_order'),
@@ -871,6 +871,31 @@ export default function AdminPage() {
     await selectProduct(selectedProduct);
   }
 
+  async function readVideoDurationSeconds(file: File): Promise<number | null> {
+    if (!file.type.startsWith('video/') || typeof document === 'undefined') return null;
+    return new Promise((resolve) => {
+      const objectUrl = URL.createObjectURL(file);
+      const videoEl = document.createElement('video');
+      const timer = window.setTimeout(() => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(null);
+      }, 4000);
+      videoEl.preload = 'metadata';
+      videoEl.onloadedmetadata = () => {
+        window.clearTimeout(timer);
+        const dur = Number.isFinite(videoEl.duration) && videoEl.duration >= 0 ? Math.round(videoEl.duration) : null;
+        URL.revokeObjectURL(objectUrl);
+        resolve(dur);
+      };
+      videoEl.onerror = () => {
+        window.clearTimeout(timer);
+        URL.revokeObjectURL(objectUrl);
+        resolve(null);
+      };
+      videoEl.src = objectUrl;
+    });
+  }
+
   async function uploadSingleFile(file: File, filePurpose: string) {
     if (!supabase) throw new Error('Supabase not configured.');
     const isVideo = file.type.startsWith('video/');
@@ -878,9 +903,12 @@ export default function AdminPage() {
       !/^(image\/(jpeg|png|webp|avif|gif)|video\/(mp4|webm))$/.test(file.type) ||
       file.size > (isVideo ? 100 : 20) * 1024 * 1024
     ) {
-      throw new Error(`${file.name}: use JPG, PNG, WebP, AVIF, GIF up to 20 MB.`);
+      throw new Error(`${file.name}: use JPG, PNG, WebP, AVIF, GIF up to 20 MB, or MP4/WebM video up to 100 MB.`);
     }
-    const checksum = await fileSha256(file);
+    const [checksum, durationSeconds] = await Promise.all([
+      fileSha256(file),
+      isVideo ? readVideoDurationSeconds(file) : Promise.resolve(null),
+    ]);
     const { data: duplicate } = await supabase
       .from('media_assets')
       .select('*')
@@ -901,8 +929,10 @@ export default function AdminPage() {
         },
         body: JSON.stringify({ purpose: filePurpose, mime_type: file.type, file_size_bytes: file.size }),
       });
-      const auth = await authorization.json();
-      if (!authorization.ok) throw new Error(auth.error || 'ImageKit upload authorization failed.');
+      const auth = await authorization.json().catch(() => null);
+      if (!authorization.ok || !auth) {
+        throw new Error(auth?.error || `ImageKit upload authorization failed (HTTP ${authorization.status}).`);
+      }
 
       const extension = file.name.includes('.')
         ? file.name.split('.').pop()!.toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -931,14 +961,16 @@ export default function AdminPage() {
         method: 'POST',
         body: form,
       });
-      const uploaded = await response.json();
-      if (!response.ok) {
+      const uploaded = await response.json().catch(() => null);
+      if (!response.ok || !uploaded?.fileId) {
         const { data: raced } = await supabase
           .from('media_assets')
           .select('*')
           .eq('checksum_sha256', checksum)
           .maybeSingle();
-        if (!raced) throw new Error(uploaded.message || 'ImageKit upload failed.');
+        if (!raced) {
+          throw new Error(uploaded?.message || `ImageKit upload failed (HTTP ${response.status}).`);
+        }
         asset = raced;
       } else {
         const registered = await fetch('/api/imagekit-register', {
@@ -953,11 +985,12 @@ export default function AdminPage() {
             filename: file.name,
             mime_type: file.type,
             purpose: filePurpose,
+            duration_seconds: durationSeconds,
           }),
         });
-        const registration = await registered.json();
-        if (!registered.ok || !registration.asset) {
-          throw new Error(registration.error || 'Metadata registration failed.');
+        const registration = await registered.json().catch(() => null);
+        if (!registered.ok || !registration?.asset) {
+          throw new Error(registration?.error || `Metadata registration failed (HTTP ${registered.status}).`);
         }
         asset = registration.asset;
       }
@@ -966,32 +999,74 @@ export default function AdminPage() {
     return asset;
   }
 
-  async function attachMediaToProduct(assetId: string, variantId?: string) {
-    if (!supabase || !selectedProduct) return;
+  async function attachMediaToProduct(assetId: string, variantId?: string, linkId?: string) {
+    if (!supabase) return;
+    if (!selectedProduct) {
+      fail('Save the product draft first before attaching media to its gallery.');
+      return;
+    }
+
+    if (linkId) {
+      const { error: updateErr } = await supabase
+        .from('product_media')
+        .update({ variant_id: variantId || null })
+        .eq('id', linkId)
+        .eq('product_id', selectedProduct);
+      if (updateErr) {
+        fail(updateErr.message);
+        return;
+      }
+      report('Variant association updated.');
+      await selectProduct(selectedProduct);
+      return;
+    }
+
+    const { data: assetRow } = await supabase
+      .from('media_assets')
+      .select('resource_type')
+      .eq('id', assetId)
+      .maybeSingle();
+    const isVideo = assetRow?.resource_type === 'video';
+
+    let dupQuery = supabase
+      .from('product_media')
+      .select('id')
+      .eq('product_id', selectedProduct)
+      .eq('asset_id', assetId);
+    dupQuery = variantId ? dupQuery.eq('variant_id', variantId) : dupQuery.is('variant_id', null);
+    const { data: existingLink } = await dupQuery.maybeSingle();
+    if (existingLink) {
+      report('Media is already linked to this product gallery.');
+      await selectProduct(selectedProduct);
+      return;
+    }
+
     const { data: existing } = await supabase
       .from('product_media')
-      .select('display_order')
+      .select('display_order,is_primary,media_assets(resource_type)')
       .eq('product_id', selectedProduct)
-      .order('display_order', { ascending: false })
-      .limit(1);
+      .order('display_order', { ascending: false });
 
-    const { error: linkErr } = await supabase.from('product_media').upsert(
-      {
-        product_id: selectedProduct,
-        asset_id: assetId,
-        display_order: (existing?.[0]?.display_order ?? -1) + 1,
-        is_primary: !existing?.length,
-        alt_text: productForm.name || '',
-        view_label: 'additional',
-        variant_id: variantId || null,
-      },
-      { onConflict: 'product_id,asset_id,variant_id' }
-    );
+    const maxOrder = existing?.[0]?.display_order ?? -1;
+    const hasPrimaryImage = (existing || []).some((row: any) => {
+      const m = Array.isArray(row.media_assets) ? row.media_assets[0] : row.media_assets;
+      return row.is_primary && m?.resource_type !== 'video';
+    });
+
+    const { error: linkErr } = await supabase.from('product_media').insert({
+      product_id: selectedProduct,
+      asset_id: assetId,
+      display_order: maxOrder + 1,
+      is_primary: !isVideo && !hasPrimaryImage,
+      alt_text: productForm.name || '',
+      view_label: 'additional',
+      variant_id: variantId || null,
+    });
     if (linkErr) {
       fail(linkErr.message);
       return;
     }
-    report('Photo linked to product gallery.');
+    report(isVideo ? 'Video linked to product gallery.' : 'Photo linked to product gallery.');
     await selectProduct(selectedProduct);
   }
 
@@ -1002,12 +1077,18 @@ export default function AdminPage() {
       fail(delErr.message);
       return;
     }
-    report('Photo removed from product gallery.');
+    report('Media removed from product gallery.');
     if (selectedProduct) await selectProduct(selectedProduct);
   }
 
   async function setPrimaryMedia(linkId: string) {
     if (!supabase || !selectedProduct) return;
+    const target = gallery.find((g) => g.id === linkId);
+    const targetAsset = Array.isArray(target?.media_assets) ? target.media_assets[0] : target?.media_assets;
+    if (targetAsset?.resource_type === 'video') {
+      fail('Videos cannot be set as the primary storefront cover image.');
+      return;
+    }
     await supabase
       .from('product_media')
       .update({ is_primary: false })
@@ -1021,6 +1102,30 @@ export default function AdminPage() {
       return;
     }
     report('Cover photo set.');
+    await selectProduct(selectedProduct);
+  }
+
+  async function reorderProductMedia(linkId: string, direction: 'up' | 'down') {
+    if (!supabase || !selectedProduct) return;
+    const ordered = [...gallery].sort((a, b) => a.display_order - b.display_order);
+    const idx = ordered.findIndex((item) => item.id === linkId);
+    if (idx < 0) return;
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= ordered.length) return;
+    const current = ordered[idx];
+    const target = ordered[swapIdx];
+    const firstOrder = current.display_order;
+    const secondOrder = target.display_order === firstOrder ? firstOrder + (direction === 'up' ? -1 : 1) : target.display_order;
+
+    const [resA, resB] = await Promise.all([
+      supabase.from('product_media').update({ display_order: secondOrder }).eq('id', current.id),
+      supabase.from('product_media').update({ display_order: firstOrder }).eq('id', target.id),
+    ]);
+    if (resA.error || resB.error) {
+      fail(resA.error?.message || resB.error?.message || 'Could not reorder gallery media.');
+      return;
+    }
+    report('Gallery order updated.');
     await selectProduct(selectedProduct);
   }
 
@@ -1400,6 +1505,7 @@ export default function AdminPage() {
           onAttachMediaToProduct={attachMediaToProduct}
           onRemoveProductMedia={removeProductMedia}
           onSetPrimaryMedia={setPrimaryMedia}
+          onReorderProductMedia={reorderProductMedia}
           onGenerateMatrix={generateMatrixFromWizard}
           onQuickToggleStatus={quickToggleStatus}
           onBackToList={() => setTab('products')}

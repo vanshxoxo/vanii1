@@ -32,11 +32,17 @@ export default async function handler(req, res) {
     const resourceType = file.fileType === 'image' ? 'image' : 'video';
     if (resourceType === 'video' && !mime.startsWith('video/')) return json(res, 400, { error: 'Uploaded file type does not match the selected media type.' });
     if (resourceType === 'image' && !mime.startsWith('image/')) return json(res, 400, { error: 'Uploaded file type does not match the selected media type.' });
+    const rawDuration = req.body?.duration_seconds ?? file.duration ?? null;
+    const parsedDuration = rawDuration !== null && Number.isFinite(Number(rawDuration)) && Number(rawDuration) >= 0
+      ? Math.round(Number(rawDuration))
+      : null;
     const result = await client.from('media_assets').insert({
       provider: 'imagekit', provider_asset_id: file.fileId, resource_type: resourceType,
       delivery_url: file.url, format: file.filePath?.split('.').pop()?.toLowerCase() || null,
       original_filename: filename, mime_type: mime, file_size_bytes: file.size,
-      width: file.width || null, height: file.height || null, checksum_sha256: checksum,
+      width: file.width || null, height: file.height || null,
+      duration_seconds: resourceType === 'video' ? parsedDuration : null,
+      checksum_sha256: checksum,
       purpose,
       uploaded_by: (await client.auth.getUser()).data.user?.id || null,
       derived_urls: { thumbnail: file.thumbnail || file.url, responsive_widths: [320, 480, 640, 960, 1280] },

@@ -21,7 +21,7 @@ export function useCatalog(): CatalogResult {
       const [productResponse, categoryResponse, heroResponse, collectionResponse] = await Promise.all([
         client
           .from('products')
-          .select('*,product_variants(id,sku,size,colour,colour_hex,price_override),product_media(id,asset_id,variant_id,display_order,is_primary,alt_text,view_label,media_assets(provider,delivery_url,external_url,resource_type)),product_categories(categories:categories(id,kind,name,slug,department,display_order,image_asset:media_assets(provider,delivery_url,external_url,resource_type))),collection_products(collections:collections(slug))')
+          .select('*,product_variants(id,sku,size,colour,colour_hex,price_override),product_media(id,asset_id,variant_id,display_order,is_primary,alt_text,view_label,media_assets(provider,delivery_url,external_url,resource_type,duration_seconds)),product_categories(categories:categories(id,kind,name,slug,department,display_order,image_asset:media_assets(provider,delivery_url,external_url,resource_type))),collection_products(collections:collections(slug))')
           .eq('status', 'published')
           .order('published_at', { ascending: false }),
         client
@@ -64,15 +64,35 @@ export function useCatalog(): CatalogResult {
         const catDepartment = (canonicalFromType || matchedDeptCat?.department || (productCats.find((c: any) => c.department)?.department) || (ageNames.length > 0 ? 'kids' : 'kids')) as Department;
         const resolvedDepartment: Department = catDepartment;
         const variants = row.product_variants || [];
-        const gallery = (row.product_media || []).sort((a: any, b: any) => a.display_order - b.display_order);
+        const gallery = (row.product_media || []).sort((a: any, b: any) => {
+          const aPrimaryImg = a.is_primary && a.media_assets?.resource_type !== 'video' ? 1 : 0;
+          const bPrimaryImg = b.is_primary && b.media_assets?.resource_type !== 'video' ? 1 : 0;
+          if (aPrimaryImg !== bPrimaryImg) return bPrimaryImg - aPrimaryImg;
+          return a.display_order - b.display_order;
+        });
         const imagePairsByUrl = new Map<string, { url: string; srcSet: string; alt: string }>();
+        const mediaItemsByUrl = new Map<string, { url: string; type: 'image' | 'video'; srcSet: string; alt: string; durationSeconds?: number | null }>();
         gallery.forEach((entry: any) => {
-          const asset = entry.media_assets as RawAsset | null;
+          const asset = entry.media_assets as (RawAsset & { duration_seconds?: number | null }) | null;
           if (!asset) return;
-          const url = publicMediaUrl(asset, 900);
-          if (url && !imagePairsByUrl.has(url)) imagePairsByUrl.set(url, { url, srcSet: responsiveMediaSrcSet(asset) || '', alt: entry.alt_text || row.name });
+          const isVideo = asset.resource_type === 'video';
+          const url = publicMediaUrl(asset, isVideo ? undefined : 900);
+          if (!url) return;
+          if (!mediaItemsByUrl.has(url)) {
+            mediaItemsByUrl.set(url, {
+              url,
+              type: isVideo ? 'video' : 'image',
+              srcSet: isVideo ? '' : responsiveMediaSrcSet(asset) || '',
+              alt: entry.alt_text || row.name,
+              durationSeconds: asset.duration_seconds ?? null,
+            });
+          }
+          if (!isVideo && !imagePairsByUrl.has(url)) {
+            imagePairsByUrl.set(url, { url, srcSet: responsiveMediaSrcSet(asset) || '', alt: entry.alt_text || row.name });
+          }
         });
         const images = [...imagePairsByUrl.values()];
+        const media = [...mediaItemsByUrl.values()];
         const colors = [...new Map(variants.map((variant: any) => [variant.colour, { name: variant.colour, hex: variant.colour_hex || undefined }])).values()] as Product['colors'];
         const sizes = [...new Set(variants.map((variant: any) => variant.size))] as string[];
         const collections = (row.collection_products || []).map((entry: any) => entry.collections?.slug);
@@ -83,6 +103,7 @@ export function useCatalog(): CatalogResult {
           specifications: row.specifications || {},
           ages: ageNames, sizes, colors,
           images: images.map((image) => image.url), imageSrcSets: images.map((image) => image.srcSet), imageAltTexts: images.map((image) => image.alt),
+          media,
           fabric: row.fabric_composition || row.material || '', material: row.material || '', care: row.care_instructions || '',
           sizeMeasurements: row.size_measurements || '',
           tags: row.tags || [], isNew: collections.includes('new-arrivals'), isBestseller: collections.includes('bestsellers'),

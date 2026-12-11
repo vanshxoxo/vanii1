@@ -171,57 +171,98 @@ export default function ProductPage() {
             className="lg:col-span-7 flex flex-col-reverse sm:flex-row gap-4 focus:outline-none"
             style={fadeInStyle(0)}
             tabIndex={0}
-            aria-label="Product gallery — use Left and Right arrow keys to browse images"
+            aria-label="Product gallery — use Left and Right arrow keys to browse media"
             onKeyDown={(e) => {
-              if (product.images.length <= 1) return;
+              const count = product.media?.length || product.images.length;
+              if (count <= 1) return;
               if (e.key === 'ArrowRight') {
                 e.preventDefault();
-                setActiveImage((i) => (i + 1) % product.images.length);
+                setActiveImage((i) => (i + 1) % count);
               } else if (e.key === 'ArrowLeft') {
                 e.preventDefault();
-                setActiveImage((i) => (i - 1 + product.images.length) % product.images.length);
+                setActiveImage((i) => (i - 1 + count) % count);
               }
             }}
           >
             {/* Thumbnails */}
-            {product.images.length > 1 && (
-              <div className="flex sm:flex-col gap-2.5 overflow-x-auto no-scrollbar sm:overflow-visible shrink-0">
-                {product.images.map((img, i) => (
-                  <button
-                    key={i}
-                    onClick={() => setActiveImage(i)}
-                    className={`h-20 w-16 sm:h-24 sm:w-20 rounded-xl overflow-hidden border-2 transition-all duration-200 ${
-                      activeImage === i
-                        ? 'border-forest scale-105 shadow-xs'
-                        : 'border-transparent opacity-60 hover:opacity-100 bg-white'
-                    }`}
-                  >
-                    <img
-                      src={img}
-                      alt={product.imageAltTexts?.[i] || `${product.name} view ${i + 1}`}
-                      className="h-full w-full object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
-            )}
+            {(() => {
+              const galleryMedia =
+                product.media && product.media.length > 0
+                  ? product.media
+                  : product.images.map((url, idx) => ({
+                      url,
+                      type: 'image' as const,
+                      srcSet: product.imageSrcSets?.[idx] || '',
+                      alt: product.imageAltTexts?.[idx] || `${product.name} view ${idx + 1}`,
+                    }));
+              return (
+                <>
+                  {galleryMedia.length > 1 && (
+                    <div className="flex sm:flex-col gap-2.5 overflow-x-auto no-scrollbar sm:overflow-visible shrink-0">
+                      {galleryMedia.map((item, i) => (
+                        <button
+                          key={i}
+                          onClick={() => setActiveImage(i)}
+                          className={`relative h-20 w-16 sm:h-24 sm:w-20 rounded-xl overflow-hidden border-2 transition-all duration-200 ${
+                            activeImage === i
+                              ? 'border-forest scale-105 shadow-xs'
+                              : 'border-transparent opacity-60 hover:opacity-100 bg-white'
+                          }`}
+                        >
+                          {item.type === 'video' ? (
+                            <>
+                              <video
+                                src={item.url}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="h-full w-full object-cover bg-black"
+                              />
+                              <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] font-bold text-white uppercase">
+                                Video
+                              </span>
+                            </>
+                          ) : (
+                            <img
+                              src={item.url}
+                              alt={item.alt || `${product.name} view ${i + 1}`}
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-            {/* Main Stage Image */}
-            <div className="flex-1 relative overflow-hidden rounded-3xl bg-white border border-espresso/10 shadow-xs group">
-              <div className="aspect-[4/5] relative bg-linen">
-                {product.images.map((img, i) => (
-                  <img
-                    key={i}
-                    src={img}
-                    srcSet={product.imageSrcSets?.[i] || undefined}
-                    sizes="(max-width: 1024px) 100vw, 55vw"
-                    alt={product.imageAltTexts?.[i] || product.name}
-                    className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
-                      activeImage === i ? 'opacity-100' : 'opacity-0'
-                    }`}
-                  />
-                ))}
-              </div>
+                  {/* Main Stage Media */}
+                  <div className="flex-1 relative overflow-hidden rounded-3xl bg-white border border-espresso/10 shadow-xs group">
+                    <div className="aspect-[4/5] relative bg-linen">
+                      {galleryMedia.map((item, i) =>
+                        item.type === 'video' ? (
+                          <video
+                            key={i}
+                            src={item.url}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className={`absolute inset-0 h-full w-full object-contain bg-black transition-opacity duration-500 ${
+                              activeImage === i ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none'
+                            }`}
+                          />
+                        ) : (
+                          <img
+                            key={i}
+                            src={item.url}
+                            srcSet={item.srcSet || undefined}
+                            sizes="(max-width: 1024px) 100vw, 55vw"
+                            alt={item.alt || product.name}
+                            className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
+                              activeImage === i ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                            }`}
+                          />
+                        )
+                      )}
+                    </div>
 
               {/* Department Tag on Image */}
               {deptInfo && (
@@ -236,7 +277,10 @@ export default function ProductPage() {
                   {deptInfo.brand}
                 </span>
               )}
-            </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           {/* Right: Sticky Information Column */}
