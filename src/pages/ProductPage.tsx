@@ -163,9 +163,27 @@ export default function ProductPage() {
     product.variants?.some((variant) => variant.colour === color.name && variant.available)
   )?.name;
   const chosenColor = selectedColor || availableDefaultColor || product.colors[0]?.name;
-  const chosenSize = selectedSize || product.sizes[0];
+  const availableDefaultSize = product.sizes.find((size) =>
+    product.variants?.some(
+      (variant) => variant.size === size && (!chosenColor || variant.colour === chosenColor) && variant.available
+    )
+  );
+  const chosenSize = selectedSize || availableDefaultSize || product.sizes[0];
   const selectedVariant = product.variants?.find((variant) => variant.colour === chosenColor && variant.size === chosenSize);
   const displayPrice = selectedVariant?.price ?? product.price;
+
+  const showColorSelector = product.colors.length > 1;
+  const showSizeSelector = product.sizes.length > 1;
+
+  const switchMediaForVariant = (nextColor?: string | null, nextSize?: string | null) => {
+    if (!product.media?.length || !product.variants?.length) return;
+    const match = product.variants.find(
+      (v) => v.colour === (nextColor || chosenColor) && v.size === (nextSize || chosenSize)
+    );
+    if (!match) return;
+    const mediaIdx = product.media.findIndex((m) => m.variantId === match.id);
+    if (mediaIdx >= 0) setActiveImage(mediaIdx);
+  };
 
   const isJewellery = productDept === 'jewellery';
   const isWomenSuits = productDept === 'women_suits';
@@ -487,8 +505,8 @@ export default function ProductPage() {
               </div>
               <p className="mt-1 text-xs text-espresso-light">Inclusive of all taxes &middot; Complimentary insured shipping above {formatINR(freeShippingThreshold)}</p>
 
-              {/* Real Availability Indicator */}
-              <div className="mt-3 flex items-center gap-2">
+              {/* Real Availability & SKU Indicator */}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
                 {product.inStock && (!selectedVariant || selectedVariant.available) ? (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                     <span className="h-2 w-2 rounded-full bg-emerald-600 animate-pulse" />
@@ -500,14 +518,20 @@ export default function ProductPage() {
                     Out of Stock · Restocking Soon
                   </span>
                 )}
+                {selectedVariant?.sku && (
+                  <span className="text-[11px] font-mono text-espresso-light px-2.5 py-1 rounded-full bg-white border border-espresso/10">
+                    SKU: {selectedVariant.sku}
+                  </span>
+                )}
               </div>
             </div>
 
-            {/* Colour / Finish Selector */}
+            {/* Colour Selector (only when product has multiple colour/finish variants) */}
+            {showColorSelector && (
             <div style={fadeInStyle(0.14)} className="pt-2 border-t border-espresso/8">
               <label className="text-xs font-semibold uppercase tracking-wider text-espresso block mb-2.5">
                 Colour{' '}
-                {selectedColor && <span className="text-espresso-soft font-normal">&middot; {selectedColor}</span>}
+                {chosenColor && <span className="text-espresso-soft font-normal">&middot; {chosenColor}</span>}
               </label>
 
               <div className="flex flex-wrap gap-2.5">
@@ -521,6 +545,7 @@ export default function ProductPage() {
                       disabled={disabled}
                       onClick={() => {
                         setSelectedColor(color.name);
+                        let nextSize = selectedSize;
                         if (
                           selectedSize &&
                           product.variants?.length &&
@@ -529,7 +554,9 @@ export default function ProductPage() {
                           )
                         ) {
                           setSelectedSize(null);
+                          nextSize = null;
                         }
+                        switchMediaForVariant(color.name, nextSize);
                         setErrors((prev) => ({ ...prev, color: undefined }));
                       }}
                       aria-label={color.name}
@@ -546,13 +573,15 @@ export default function ProductPage() {
               </div>
               {errors.color && <p className="mt-1.5 text-xs text-terracotta animate-slide-down">{errors.color}</p>}
             </div>
+            )}
 
-            {/* Size / Dimension / Option Selector */}
+            {/* Size Selector (only when product has multiple size/dimension variants) */}
+            {showSizeSelector && (
             <div style={fadeInStyle(0.18)} className="pt-2 border-t border-espresso/8">
               <div className="flex items-center justify-between mb-2.5">
                 <label className="text-xs font-semibold uppercase tracking-wider text-espresso">
                   {sizeLabel}{' '}
-                  {selectedSize && <span className="text-espresso-soft font-normal">&middot; {selectedSize}</span>}
+                  {chosenSize && <span className="text-espresso-soft font-normal">&middot; {chosenSize}</span>}
                 </label>
                 {isKids && (
                   <Link
@@ -577,10 +606,11 @@ export default function ProductPage() {
                       disabled={disabled}
                       onClick={() => {
                         setSelectedSize(size);
+                        switchMediaForVariant(chosenColor, size);
                         setErrors((prev) => ({ ...prev, size: undefined }));
                       }}
                       className={`min-w-[3.25rem] px-3.5 py-2 text-xs font-semibold uppercase tracking-wider rounded-xl border transition-all duration-200 ${
-                        selectedSize === size
+                        chosenSize === size
                           ? 'border-forest bg-forest text-ivory shadow-xs scale-105'
                           : 'border-espresso/15 text-espresso hover:border-espresso bg-white'
                       } ${disabled ? 'cursor-not-allowed opacity-30 line-through' : ''}`}
@@ -592,6 +622,7 @@ export default function ProductPage() {
               </div>
               {errors.size && <p className="mt-1.5 text-xs text-terracotta animate-slide-down">{errors.size}</p>}
             </div>
+            )}
 
             {/* Quantity Stepper */}
             <div style={fadeInStyle(0.22)} className="pt-2 border-t border-espresso/8">

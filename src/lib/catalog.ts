@@ -71,7 +71,7 @@ export function useCatalog(): CatalogResult {
           return a.display_order - b.display_order;
         });
         const imagePairsByUrl = new Map<string, { url: string; srcSet: string; alt: string }>();
-        const mediaItemsByUrl = new Map<string, { url: string; type: 'image' | 'video'; srcSet: string; alt: string; durationSeconds?: number | null }>();
+        const mediaItemsByUrl = new Map<string, { url: string; type: 'image' | 'video'; srcSet: string; alt: string; durationSeconds?: number | null; variantId?: string | null }>();
         gallery.forEach((entry: any) => {
           const asset = entry.media_assets as (RawAsset & { duration_seconds?: number | null }) | null;
           if (!asset) return;
@@ -85,6 +85,7 @@ export function useCatalog(): CatalogResult {
               srcSet: isVideo ? '' : responsiveMediaSrcSet(asset) || '',
               alt: entry.alt_text || row.name,
               durationSeconds: asset.duration_seconds ?? null,
+              variantId: entry.variant_id || null,
             });
           }
           if (!isVideo && !imagePairsByUrl.has(url)) {

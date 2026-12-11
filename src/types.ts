@@ -92,6 +92,7 @@ export interface Product {
     srcSet?: string;
     alt?: string;
     durationSeconds?: number | null;
+    variantId?: string | null;
   }[];
   description: string;
   fabric: string;

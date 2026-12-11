@@ -57,50 +57,12 @@ const DEPARTMENTS: { id: Department; label: string; icon: string; brand: string 
 
 const PRESET_SIZES_BY_DEPT: Record<Department, string[]> = {
   kids: ['0-3M', '3-6M', '6-12M', '1-2Y', '2-3Y', '3-4Y', '4-5Y', '5-6Y'],
-  jewellery: ['Free Size', 'Adjustable', 'Short (16 in)', 'Medium (18 in)', 'Long (22 in)', 'Size 6', 'Size 7', 'Size 8'],
-  women_suits: ['Unstitched (Top + Bottom + Dupatta)', 'Unstitched (Top + Bottom)', 'S', 'M', 'L', 'XL'],
-  home_textiles: ['Queen Bed', 'King Bed', 'Double Bed (90×100 in)', 'Single Bed (60×90 in)', 'Pack of 2', 'Pack of 4'],
+  jewellery: [],
+  women_suits: ['Unstitched', 'S', 'M', 'L', 'XL'],
+  home_textiles: ['Single', 'Double', 'Queen', 'King'],
 };
 
-const PRESET_COLOURS_BY_DEPT: Record<Department, { name: string; hex: string }[]> = {
-  kids: [
-    { name: 'Ivory', hex: '#FFFFF0' },
-    { name: 'Oatmeal', hex: '#E3DAC9' },
-    { name: 'Sage', hex: '#9CAF88' },
-    { name: 'Terracotta', hex: '#E2725B' },
-    { name: 'Dusty Rose', hex: '#DCAE96' },
-    { name: 'Sky Blue', hex: '#87CEEB' },
-    { name: 'Olive', hex: '#808000' },
-    { name: 'Mustard', hex: '#FFDB58' },
-  ],
-  jewellery: [
-    { name: 'Gold Plated', hex: '#D4AF37' },
-    { name: 'Silver Plated', hex: '#C0C0C0' },
-    { name: 'Rose Gold', hex: '#B76E79' },
-    { name: 'Antique Gold', hex: '#996515' },
-    { name: 'Oxidised Silver', hex: '#696969' },
-    { name: 'Kundan Green', hex: '#2E8B57' },
-    { name: 'Ruby Maroon', hex: '#800020' },
-    { name: 'Pearl White', hex: '#FDFBF7' },
-  ],
-  women_suits: [
-    { name: 'Mustard Yellow', hex: '#E1AD01' },
-    { name: 'Rani Pink', hex: '#E0115F' },
-    { name: 'Royal Blue', hex: '#4169E1' },
-    { name: 'Bottle Green', hex: '#006A4E' },
-    { name: 'Wine Maroon', hex: '#722F37' },
-    { name: 'Pastel Peach', hex: '#FFDAB9' },
-    { name: 'Ivory Cream', hex: '#FFFFF0' },
-  ],
-  home_textiles: [
-    { name: 'Classic White', hex: '#FFFFFF' },
-    { name: 'Natural Oatmeal', hex: '#E3DAC9' },
-    { name: 'Indigo Blue', hex: '#264348' },
-    { name: 'Sage Green', hex: '#9CAF88' },
-    { name: 'Dusty Terracotta', hex: '#C9826B' },
-    { name: 'Charcoal Grey', hex: '#36454F' },
-  ],
-};
+
 
 const MEASUREMENT_TEMPLATES: Record<string, string> = {
   romper: `Size | Chest (in) | Length (in) | Inseam (in)
@@ -168,14 +130,14 @@ export default function ProductWizard({
   // Active department
   const currentDept: Department = productForm.product_type || 'kids';
 
-  // Matrix Generator Local State
-  const defaultSizes = PRESET_SIZES_BY_DEPT[currentDept] || PRESET_SIZES_BY_DEPT.kids;
-  const defaultColours = PRESET_COLOURS_BY_DEPT[currentDept] || PRESET_COLOURS_BY_DEPT.kids;
-
-  const [matrixSizes, setMatrixSizes] = useState<string[]>(
-    currentDept === 'kids' ? defaultSizes.slice(0, 3) : defaultSizes.slice(0, 1)
+  const [variantMode, setVariantMode] = useState<'simple' | 'variants'>(
+    variants.length > 1 ? 'variants' : 'simple'
   );
-  const [matrixColours, setMatrixColours] = useState<{ name: string; hex: string }[]>(defaultColours.slice(0, 1));
+  const [simpleStockInput, setSimpleStockInput] = useState(
+    variants[0] ? String(variants[0].stock ?? 0) : '10'
+  );
+  const [matrixSizes, setMatrixSizes] = useState<string[]>([]);
+  const [matrixColours, setMatrixColours] = useState<{ name: string; hex: string }[]>([]);
   const [customSizeInput, setCustomSizeInput] = useState('');
   const [customColorName, setCustomColorName] = useState('');
   const [customColorHex, setCustomColorHex] = useState('#D4AF37');
@@ -183,12 +145,27 @@ export default function ProductWizard({
   const [isGeneratingMatrix, setIsGeneratingMatrix] = useState(false);
   const [bulkStockValue, setBulkStockValue] = useState('15');
 
-  // Update matrix options when department changes
+  // Sync variant mode & simple stock when switching products
   useEffect(() => {
-    const dSizes = PRESET_SIZES_BY_DEPT[currentDept] || PRESET_SIZES_BY_DEPT.kids;
-    const dColours = PRESET_COLOURS_BY_DEPT[currentDept] || PRESET_COLOURS_BY_DEPT.kids;
-    setMatrixSizes(currentDept === 'kids' ? dSizes.slice(0, 3) : dSizes.slice(0, 1));
-    setMatrixColours(dColours.slice(0, 1));
+    if (variants.length > 1) {
+      setVariantMode('variants');
+    } else if (variants.length === 1) {
+      const v = variants[0];
+      const isDefaultSingle =
+        ['standard', 'default', 'free size', 'one size'].includes(String(v.size || '').toLowerCase()) &&
+        ['default', 'standard'].includes(String(v.colour || '').toLowerCase());
+      setVariantMode(isDefaultSingle ? 'simple' : 'variants');
+      setSimpleStockInput(String(v.stock ?? 0));
+    } else {
+      setVariantMode('simple');
+      setSimpleStockInput('10');
+    }
+  }, [productForm.id, variants]);
+
+  // Reset pending variant builder options when department changes
+  useEffect(() => {
+    setMatrixSizes([]);
+    setMatrixColours([]);
   }, [currentDept]);
 
   // Specifications helper
@@ -301,12 +278,33 @@ export default function ProductWizard({
     }
   };
 
-  // Trigger Matrix Generator
-  const handleRunMatrixGenerator = async () => {
+  // Save Simple Product (1 SKU + 1 Inventory Record, no forced combinations)
+  const handleSaveSimpleInventory = async () => {
     setIsGeneratingMatrix(true);
     try {
-      const stock = parseInt(matrixStockInput, 10) || 0;
-      await onGenerateMatrix(matrixSizes, matrixColours, stock);
+      const stock = Math.max(0, parseInt(simpleStockInput, 10) || 0);
+      if (variants.length === 1) {
+        await onSaveVariant({ ...variants[0], stock });
+      } else {
+        await onGenerateMatrix(['Standard'], [{ name: 'Default', hex: '#D4AF37' }], stock);
+      }
+    } finally {
+      setIsGeneratingMatrix(false);
+    }
+  };
+
+  // Trigger Variant Builder (only creates options actually selected)
+  const handleRunMatrixGenerator = async () => {
+    if (matrixSizes.length === 0 && matrixColours.length === 0) return;
+    setIsGeneratingMatrix(true);
+    try {
+      const stock = Math.max(0, parseInt(matrixStockInput, 10) || 0);
+      const effectiveSizes = matrixSizes.length > 0 ? matrixSizes : ['Standard'];
+      const effectiveColours =
+        matrixColours.length > 0 ? matrixColours : [{ name: 'Default', hex: '#D4AF37' }];
+      await onGenerateMatrix(effectiveSizes, effectiveColours, stock);
+      setMatrixSizes([]);
+      setMatrixColours([]);
     } finally {
       setIsGeneratingMatrix(false);
     }
@@ -1928,170 +1926,256 @@ export default function ProductWizard({
       {/* STEP 4: VARIANTS & STOCK */}
       {currentStep === 4 && (
         <section className="bg-white rounded-2xl border border-[#E8E2D9] p-6 lg:p-8 shadow-xs space-y-6">
-          <div className="border-b border-[#E8E2D9] pb-4">
-            <h3 className="font-serif text-xl font-bold text-ink">
-              Step 4: Variants & physical inventory
-            </h3>
-            <p className="text-xs text-ink-muted mt-1">
-              Select colours and {DEPARTMENTS.find((d) => d.id === currentDept)?.brand} sizes to generate full inventory combinations in 1 click, or add custom options.
-            </p>
-          </div>
-
-          {/* BULK COMBINATION GENERATOR */}
-          <div className="p-5 rounded-2xl bg-[#FAF7F0] border border-[#E8E2D9] space-y-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-clay font-semibold text-xs tracking-wider uppercase">
-                <Sparkles className="w-4 h-4" />
-                <span>{DEPARTMENTS.find((d) => d.id === currentDept)?.brand} Combination Generator</span>
-              </div>
-              <span className="text-xs text-ink-muted">
-                {matrixSizes.length} sizes × {matrixColours.length} colours ={' '}
-                <strong>{matrixSizes.length * matrixColours.length} combinations</strong>
-              </span>
+          <div className="border-b border-[#E8E2D9] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="font-serif text-xl font-bold text-ink">
+                Step 4: Inventory, SKUs & Variants
+              </h3>
+              <p className="text-xs text-ink-muted mt-1">
+                Sell as a simple single-SKU item, or add only the specific colours or sizes this product genuinely offers.
+              </p>
             </div>
-
-            {/* Sizing Chips */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-semibold text-ink uppercase tracking-wider">
-                  1. Select Options / Sizes
-                </label>
-                <span className="text-[11px] text-ink-muted">Tailored for {DEPARTMENTS.find((d) => d.id === currentDept)?.label}</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {(PRESET_SIZES_BY_DEPT[currentDept] || PRESET_SIZES_BY_DEPT.kids).map((sz) => {
-                  const isChecked = matrixSizes.includes(sz);
-                  return (
-                    <button
-                      key={sz}
-                      type="button"
-                      onClick={() =>
-                        setMatrixSizes((prev) =>
-                          prev.includes(sz) ? prev.filter((s) => s !== sz) : [...prev, sz]
-                        )
-                      }
-                      className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
-                        isChecked
-                          ? 'bg-clay text-white border-clay shadow-2xs font-semibold'
-                          : 'bg-white text-ink border-[#E8E2D9] hover:border-clay/50'
-                      }`}
-                    >
-                      {sz}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Add Custom Size */}
-              <div className="flex items-center gap-2 pt-1.5">
-                <input
-                  type="text"
-                  placeholder="Add custom size/option (e.g. Size 11, Double Bed, 3-Piece)"
-                  value={customSizeInput}
-                  onChange={(e) => setCustomSizeInput(e.target.value)}
-                  className="px-3 py-1.5 text-xs rounded-xl bg-white border border-[#E8E2D9] focus:outline-none focus:border-clay w-64"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddCustomSize}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-white border border-[#E8E2D9] hover:border-clay text-ink transition"
-                >
-                  + Add Option
-                </button>
-              </div>
-            </div>
-
-            {/* Colour Swatches */}
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold text-ink uppercase tracking-wider">
-                2. Select Colour / Finish Palette
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {(PRESET_COLOURS_BY_DEPT[currentDept] || PRESET_COLOURS_BY_DEPT.kids).map((col) => {
-                  const isChecked = matrixColours.some((c) => c.name === col.name);
-                  return (
-                    <button
-                      key={col.name}
-                      type="button"
-                      onClick={() =>
-                        setMatrixColours((prev) =>
-                          isChecked
-                            ? prev.filter((c) => c.name !== col.name)
-                            : [...prev, col]
-                        )
-                      }
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
-                        isChecked
-                          ? 'bg-white border-clay text-ink font-semibold shadow-2xs ring-1 ring-clay'
-                          : 'bg-white text-ink-muted border-[#E8E2D9] hover:border-ink/30'
-                      }`}
-                    >
-                      <span
-                        className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
-                        style={{ backgroundColor: col.hex }}
-                      />
-                      <span>{col.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Add Custom Colour */}
-              <div className="flex items-center gap-2 pt-1.5">
-                <input
-                  type="text"
-                  placeholder="Custom colour/finish name (e.g. Antique Copper)"
-                  value={customColorName}
-                  onChange={(e) => setCustomColorName(e.target.value)}
-                  className="px-3 py-1.5 text-xs rounded-xl bg-white border border-[#E8E2D9] focus:outline-none focus:border-clay"
-                />
-                <input
-                  type="color"
-                  value={customColorHex}
-                  onChange={(e) => setCustomColorHex(e.target.value)}
-                  className="w-8 h-8 rounded-lg border border-[#E8E2D9] cursor-pointer bg-white p-0.5"
-                  title="Pick hex colour"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddCustomColor}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-white border border-[#E8E2D9] hover:border-clay text-ink transition"
-                >
-                  + Add colour
-                </button>
-              </div>
-            </div>
-
-            {/* Opening Stock & Generate Button */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#E8E2D9]">
-              <div className="flex items-center gap-2">
-                <label className="text-xs font-semibold text-ink">
-                  Default opening stock for each combination:
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={matrixStockInput}
-                  onChange={(e) => setMatrixStockInput(e.target.value)}
-                  className="w-16 px-2 py-1 text-xs font-semibold text-center rounded-lg bg-white border border-[#E8E2D9]"
-                />
-              </div>
-
+            <div className="inline-flex rounded-xl bg-[#FAF7F0] p-1 border border-[#E8E2D9] shrink-0">
               <button
                 type="button"
-                onClick={handleRunMatrixGenerator}
-                disabled={isGeneratingMatrix || !productForm.id}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] disabled:opacity-50 transition shadow-xs"
+                onClick={() => setVariantMode('simple')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  variantMode === 'simple'
+                    ? 'bg-ink text-white shadow-2xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
               >
-                <Sparkles className={`w-3.5 h-3.5 ${isGeneratingMatrix ? 'animate-spin' : ''}`} />
-                <span>
-                  {productForm.id
-                    ? '✨ Generate Combinations'
-                    : 'Save Draft First to Generate'}
-                </span>
+                Simple Product
+              </button>
+              <button
+                type="button"
+                onClick={() => setVariantMode('variants')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  variantMode === 'variants'
+                    ? 'bg-ink text-white shadow-2xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Has Variants
               </button>
             </div>
           </div>
+
+          {variantMode === 'simple' ? (
+            <div className="p-5 rounded-2xl bg-[#FAF7F0] border border-[#E8E2D9] space-y-4">
+              <div>
+                <h4 className="text-xs font-semibold text-ink uppercase tracking-wider">
+                  Simple Product Inventory (No Variant Selectors Shown to Customers)
+                </h4>
+                <p className="text-xs text-ink-muted mt-1">
+                  Creates a single SKU and stock record. Customers see price, availability, and Add to Bag directly.
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                <div className="w-full sm:w-44">
+                  <label className="block text-[11px] font-semibold text-ink uppercase tracking-wider mb-1">
+                    Available Stock *
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={simpleStockInput}
+                    onChange={(e) => setSimpleStockInput(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-semibold rounded-xl bg-white border border-[#E8E2D9]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSaveSimpleInventory}
+                  disabled={isGeneratingMatrix || !productForm.id}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] disabled:opacity-50 transition shadow-xs"
+                >
+                  <span>
+                    {!productForm.id
+                      ? 'Save Draft First'
+                      : variants.length === 1
+                      ? 'Update SKU Stock'
+                      : 'Save Simple SKU & Stock'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            /* CATEGORY-AWARE VARIANT BUILDER */
+            <div className="p-5 rounded-2xl bg-[#FAF7F0] border border-[#E8E2D9] space-y-5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-clay uppercase tracking-wider">
+                  Add Product-Specific Options ({DEPARTMENTS.find((d) => d.id === currentDept)?.brand})
+                </span>
+                <span className="text-xs text-ink-muted">
+                  Will add{' '}
+                  <strong>
+                    {matrixSizes.length === 0 && matrixColours.length === 0
+                      ? 0
+                      : Math.max(1, matrixSizes.length) * Math.max(1, matrixColours.length)}
+                  </strong>{' '}
+                  variant(s)
+                </span>
+              </div>
+
+              {/* Optional Sizes / Dimensions */}
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-ink uppercase tracking-wider">
+                  {currentDept === 'jewellery'
+                    ? '1. Sizes / Lengths (Optional — leave empty if not applicable)'
+                    : currentDept === 'women_suits'
+                    ? '1. Sizes / Suit Cuts (Optional)'
+                    : currentDept === 'home_textiles'
+                    ? '1. Dimensions / Bed Sizes (Optional)'
+                    : '1. Clothing Sizes (Optional)'}
+                </label>
+
+                {(PRESET_SIZES_BY_DEPT[currentDept] || []).length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {(PRESET_SIZES_BY_DEPT[currentDept] || []).map((sz) => {
+                      const isChecked = matrixSizes.includes(sz);
+                      return (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() =>
+                            setMatrixSizes((prev) =>
+                              prev.includes(sz) ? prev.filter((s) => s !== sz) : [...prev, sz]
+                            )
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                            isChecked
+                              ? 'bg-clay text-white border-clay shadow-2xs font-semibold'
+                              : 'bg-white text-ink border-[#E8E2D9] hover:border-clay/50'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {matrixSizes.filter((s) => !(PRESET_SIZES_BY_DEPT[currentDept] || []).includes(s)).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {matrixSizes
+                      .filter((s) => !(PRESET_SIZES_BY_DEPT[currentDept] || []).includes(s))
+                      .map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setMatrixSizes((prev) => prev.filter((s) => s !== sz))}
+                          className="px-2.5 py-1 rounded-lg bg-clay text-white text-xs font-semibold"
+                        >
+                          {sz} ×
+                        </button>
+                      ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    placeholder={
+                      currentDept === 'jewellery'
+                        ? 'e.g. Ring Size 7, 18 inch chain'
+                        : currentDept === 'home_textiles'
+                        ? 'e.g. 90×100 inches'
+                        : 'Add size/option'
+                    }
+                    value={customSizeInput}
+                    onChange={(e) => setCustomSizeInput(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-xl bg-white border border-[#E8E2D9] focus:outline-none focus:border-clay w-64"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomSize}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-white border border-[#E8E2D9] hover:border-clay text-ink transition"
+                  >
+                    + Add Option
+                  </button>
+                </div>
+              </div>
+
+              {/* Optional Colours / Finishes */}
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-ink uppercase tracking-wider">
+                  2. Colours / Finishes (Optional — leave empty if single colour)
+                </label>
+
+                {matrixColours.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {matrixColours.map((col) => (
+                      <button
+                        key={col.name}
+                        type="button"
+                        onClick={() =>
+                          setMatrixColours((prev) => prev.filter((c) => c.name !== col.name))
+                        }
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border bg-white border-clay text-ink shadow-2xs"
+                      >
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                          style={{ backgroundColor: col.hex }}
+                        />
+                        <span>{col.name} ×</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    placeholder="e.g. Gold, Antique Silver, Ivory"
+                    value={customColorName}
+                    onChange={(e) => setCustomColorName(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-xl bg-white border border-[#E8E2D9] focus:outline-none focus:border-clay"
+                  />
+                  <input
+                    type="color"
+                    value={customColorHex}
+                    onChange={(e) => setCustomColorHex(e.target.value)}
+                    className="w-8 h-8 rounded-lg border border-[#E8E2D9] cursor-pointer bg-white p-0.5"
+                    title="Pick hex colour"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomColor}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-white border border-[#E8E2D9] hover:border-clay text-ink transition"
+                  >
+                    + Add Colour
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#E8E2D9]">
+                <div className="flex items-center gap-2">
+                  <label className="text-xs font-semibold text-ink">Opening stock per variant:</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={matrixStockInput}
+                    onChange={(e) => setMatrixStockInput(e.target.value)}
+                    className="w-16 px-2 py-1 text-xs font-semibold text-center rounded-lg bg-white border border-[#E8E2D9]"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleRunMatrixGenerator}
+                  disabled={
+                    isGeneratingMatrix ||
+                    !productForm.id ||
+                    (matrixSizes.length === 0 && matrixColours.length === 0)
+                  }
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-clay text-white text-xs font-semibold hover:bg-[#b56e57] disabled:opacity-50 transition shadow-xs"
+                >
+                  <span>{productForm.id ? 'Add Selected Variants' : 'Save Draft First'}</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* INVENTORY TABLE */}
           <div className="space-y-3 pt-2">
