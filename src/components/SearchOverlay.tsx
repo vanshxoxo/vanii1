@@ -1,5 +1,5 @@
-import { X, Search as SearchIcon, ArrowRight, Sparkles, Gem, Shirt, Home, Baby } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { X, Search as SearchIcon, ArrowRight, Sparkles, Gem, Shirt, Home, Baby, Clock } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useStore } from '../useStore';
 import { formatINR } from '../data';
 import { useCatalog } from '../lib/catalog';
@@ -10,9 +10,41 @@ import type { Department } from '../types';
 export default function SearchOverlay() {
   const { products } = useCatalog();
   const { isSearchOpen, closeSearch } = useStore();
+  const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState<Department | 'all'>('all');
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('vj_recent_searches');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const saveRecentSearch = (term: string) => {
+    const trimmed = term.trim();
+    if (!trimmed) return;
+    setRecentSearches((prev) => {
+      const next = [trimmed, ...prev.filter((item) => item.toLowerCase() !== trimmed.toLowerCase())].slice(0, 6);
+      try {
+        localStorage.setItem('vj_recent_searches', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const clearRecentSearches = () => {
+    setRecentSearches([]);
+    try {
+      localStorage.removeItem('vj_recent_searches');
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => {
     if (isSearchOpen) {
@@ -48,12 +80,13 @@ export default function SearchOverlay() {
 
         const matchesName = p.name.toLowerCase().includes(q);
         const matchesCategory = p.category.toLowerCase().includes(q);
+        const matchesDescription = (p.description || '').toLowerCase().includes(q);
         const matchesDeptName = (p.department || '').toLowerCase().includes(q);
         const matchesFabric = (p.fabric || '').toLowerCase().includes(q);
         const matchesAges = p.ages.some((a) => a.toLowerCase().includes(q));
         const matchesTags = p.tags?.some((t) => t.toLowerCase().includes(q));
 
-        return matchesName || matchesCategory || matchesDeptName || matchesFabric || matchesAges || matchesTags;
+        return matchesName || matchesCategory || matchesDescription || matchesDeptName || matchesFabric || matchesAges || matchesTags;
       })
       .slice(0, 8);
   }, [query, selectedDept, products]);
@@ -95,6 +128,13 @@ export default function SearchOverlay() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && query.trim()) {
+                  saveRecentSearch(query);
+                  closeSearch();
+                  navigate(`/shop?search=${encodeURIComponent(query.trim())}`);
+                }
+              }}
               placeholder="Search necklace sets, unstitched salwar suits, 60×90 cotton bedsheets, rompers..."
               className="w-full pl-9 pr-4 py-4 text-base sm:text-xl bg-transparent border-b-2 border-espresso/20 focus:border-espresso outline-none transition-colors font-serif placeholder:font-sans placeholder:text-sm sm:placeholder:text-base placeholder:text-espresso-light text-espresso"
             />
@@ -137,6 +177,37 @@ export default function SearchOverlay() {
             })}
           </div>
 
+          {/* Recent Searches (when query is empty) */}
+          {!query.trim() && recentSearches.length > 0 && (
+            <div className="mt-6 pt-5 border-t border-espresso/10">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] uppercase tracking-wider font-semibold text-espresso-light flex items-center gap-1.5">
+                  <Clock size={12} />
+                  Recent Searches
+                </span>
+                <button
+                  type="button"
+                  onClick={clearRecentSearches}
+                  className="text-[11px] font-medium text-espresso-soft hover:text-terracotta transition-colors"
+                >
+                  Clear History
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {recentSearches.map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    onClick={() => setQuery(term)}
+                    className="px-3 py-1.5 rounded-full text-xs bg-white border border-espresso/15 text-espresso hover:border-espresso transition"
+                  >
+                    {term}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Results Section */}
           {query.trim() && (
             <div className="mt-8 pt-6 border-t border-espresso/10">
@@ -170,7 +241,10 @@ export default function SearchOverlay() {
                         <Link
                           key={product.id}
                           to={`/product/${product.slug}`}
-                          onClick={closeSearch}
+                          onClick={() => {
+                            if (query.trim()) saveRecentSearch(query);
+                            closeSearch();
+                          }}
                           className="flex items-center gap-4 p-3.5 rounded-2xl bg-white border border-espresso/10 hover:border-espresso/30 hover:shadow-sm transition-all"
                         >
                           <img

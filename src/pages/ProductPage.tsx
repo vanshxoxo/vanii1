@@ -7,11 +7,21 @@ import {
   ShoppingBag,
   Ruler,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ArrowRight,
   ShieldCheck,
   Truck,
   RotateCcw,
+  Share2,
+  Check,
+  Copy,
+  Maximize2,
+  X,
+  Zap,
+  MapPin,
 } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 import { formatINR } from '../data';
 import { usePublicStoreSettings } from '../lib/storeSettings';
 import { usePageMeta } from '../lib/seo';
@@ -40,11 +50,56 @@ export default function ProductPage() {
   const [openSection, setOpenSection] = useState<string | null>('description');
   const [addedFeedback, setAddedFeedback] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [etaPin, setEtaPin] = useState('');
+  const [etaLoading, setEtaLoading] = useState(false);
+  const [etaResult, setEtaResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [recentSlugs, setRecentSlugs] = useState<string[]>([]);
   const { freeShippingThreshold } = usePublicStoreSettings();
+
+  const canonicalPath = product ? `/product/${product.slug}` : '/shop';
+  const canonicalUrl = `https://www.vjcollection.com${canonicalPath}`;
 
   usePageMeta(
     product ? `${product.name} | VJ Collection` : 'Product Details | VJ Collection',
-    product?.description ? product.description.slice(0, 155) : 'Explore curated creations at VJ Collection.'
+    product?.description ? product.description.slice(0, 155) : 'Explore curated creations at VJ Collection.',
+    product
+      ? {
+          canonicalPath,
+          image: product.images[0],
+          type: 'product',
+          structuredData: [
+            {
+              '@context': 'https://schema.org',
+              '@type': 'Product',
+              name: product.name,
+              image: product.images,
+              description: product.description,
+              brand: { '@type': 'Brand', name: 'VJ Collection' },
+              offers: {
+                '@type': 'Offer',
+                url: canonicalUrl,
+                priceCurrency: 'INR',
+                price: product.price,
+                availability: product.inStock
+                  ? 'https://schema.org/InStock'
+                  : 'https://schema.org/OutOfStock',
+              },
+            },
+            {
+              '@context': 'https://schema.org',
+              '@type': 'BreadcrumbList',
+              itemListElement: [
+                { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.vjcollection.com/' },
+                { '@type': 'ListItem', position: 2, name: 'Shop', item: 'https://www.vjcollection.com/shop' },
+                { '@type': 'ListItem', position: 3, name: product.name, item: canonicalUrl },
+              ],
+            },
+          ],
+        }
+      : undefined
   );
 
   useEffect(() => {
@@ -54,6 +109,19 @@ export default function ProductPage() {
     setSelectedSize(null);
     setQuantity(1);
     setErrors({});
+    setLightboxOpen(false);
+    setShareOpen(false);
+    setEtaResult(null);
+    if (slug) {
+      try {
+        const stored: string[] = JSON.parse(localStorage.getItem('vj_recently_viewed') || '[]');
+        setRecentSlugs(stored.filter((s) => s !== slug));
+        const updated = [slug, ...stored.filter((s) => s !== slug)].slice(0, 6);
+        localStorage.setItem('vj_recently_viewed', JSON.stringify(updated));
+      } catch {
+        // ignore storage errors
+      }
+    }
   }, [slug]);
 
   if (!product && catalogLoading) {
@@ -114,10 +182,10 @@ export default function ProductPage() {
         ? 'Bed Size / Dimensions'
         : 'Size';
 
-  const handleAddToCart = () => {
+  const validateAndAdd = () => {
     const newErrors: { color?: string; size?: string } = {};
     if (product.colors.length > 1 && !selectedColor) {
-      newErrors.color = 'Please select a colour/finish option';
+      newErrors.color = 'Please select a colour option';
     }
     if (product.sizes.length > 1 && !selectedSize) {
       newErrors.size = `Please select a ${sizeLabel.toLowerCase()}`;
@@ -127,7 +195,7 @@ export default function ProductPage() {
     }
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
-      return;
+      return false;
     }
 
     addToCart({
@@ -141,8 +209,77 @@ export default function ProductPage() {
       quantity,
       variantId: selectedVariant?.id,
     });
+    return true;
+  };
+
+  const handleAddToCart = () => {
+    if (!validateAndAdd()) return;
     setAddedFeedback(true);
     setTimeout(() => setAddedFeedback(false), 2200);
+  };
+
+  const handleBuyNow = () => {
+    if (!validateAndAdd()) return;
+    navigate('/checkout');
+  };
+
+  const handleShare = async () => {
+    const shareText = `Discover ${product.name} at VJ Collection.`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: product.name, text: shareText, url: canonicalUrl });
+        return;
+      } catch {
+        // Fallback to share menu if user cancels or Web Share rejects
+      }
+    }
+    setShareOpen((prev) => !prev);
+  };
+
+  const handleCopyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(canonicalUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleCheckPincode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPin = etaPin.trim();
+    if (!/^\d{6}$/.test(cleanPin)) {
+      setEtaResult({ ok: false, text: 'Enter a valid 6-digit Indian PIN code.' });
+      return;
+    }
+    if (!supabase) {
+      setEtaResult({ ok: false, text: 'Delivery estimate is currently unavailable.' });
+      return;
+    }
+    setEtaLoading(true);
+    setEtaResult(null);
+    try {
+      const { data, error } = await supabase.functions.invoke('shiprocket', {
+        body: { action: 'serviceability', pincode: cleanPin, weight_kg: 0.5, cod: false },
+      });
+      if (error || !data?.serviceable || !data?.recommended_courier) {
+        setEtaResult({
+          ok: false,
+          text: data?.message || `Delivery is not currently serviceable to PIN ${cleanPin}.`,
+        });
+      } else {
+        const c = data.recommended_courier;
+        setEtaResult({
+          ok: true,
+          text: `Deliverable via ${c.name} · Est. ${c.estimated_delivery_days} day(s)${c.etd ? ` (${c.etd})` : ''}`,
+        });
+      }
+    } catch {
+      setEtaResult({ ok: false, text: 'Could not check serviceability right now. Please try again.' });
+    } finally {
+      setEtaLoading(false);
+    }
   };
 
   const fadeInStyle = (delay: number) => ({
@@ -267,7 +404,7 @@ export default function ProductPage() {
               {/* Department Tag on Image */}
               {deptInfo && (
                 <span
-                  className="absolute top-4 left-4 rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-wider backdrop-blur-md shadow-xs"
+                  className="absolute top-4 left-4 z-20 rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-wider backdrop-blur-md shadow-xs"
                   style={{
                     backgroundColor: 'rgba(255, 255, 255, 0.94)',
                     color: deptInfo.accentText,
@@ -276,6 +413,38 @@ export default function ProductPage() {
                 >
                   {deptInfo.brand}
                 </span>
+              )}
+
+              {/* Zoom & Prev/Next Controls */}
+              {galleryMedia[activeImage]?.type !== 'video' && (
+                <button
+                  type="button"
+                  onClick={() => setLightboxOpen(true)}
+                  aria-label="Open full-screen image viewer"
+                  className="absolute top-4 right-4 z-20 h-9 w-9 rounded-full bg-white/90 text-espresso border border-espresso/10 flex items-center justify-center shadow-xs hover:bg-white transition"
+                >
+                  <Maximize2 size={15} />
+                </button>
+              )}
+              {galleryMedia.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveImage((i) => (i - 1 + galleryMedia.length) % galleryMedia.length)}
+                    aria-label="Previous image"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 z-20 h-9 w-9 rounded-full bg-white/90 text-espresso border border-espresso/10 flex items-center justify-center shadow-xs opacity-90 hover:bg-white transition"
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveImage((i) => (i + 1) % galleryMedia.length)}
+                    aria-label="Next image"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 z-20 h-9 w-9 rounded-full bg-white/90 text-espresso border border-espresso/10 flex items-center justify-center shadow-xs opacity-90 hover:bg-white transition"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </>
               )}
                   </div>
                 </>
@@ -451,36 +620,131 @@ export default function ProductPage() {
             </div>
 
             {/* Primary Action Buttons */}
-            <div className="flex gap-3 pt-2" style={fadeInStyle(0.26)}>
-              <Button
-                variant="forest"
-                size="lg"
-                magnetic
-                className="flex-1 group py-4 rounded-full shadow-sm"
-                onClick={handleAddToCart}
-                disabled={!product.inStock || (Boolean(product.variants?.length) && !selectedVariant?.available)}
-              >
-                <ShoppingBag size={18} className={addedFeedback ? 'animate-wiggle' : ''} />
-                <span>
-                  {!product.inStock || (Boolean(product.variants?.length) && !selectedVariant?.available)
-                    ? 'Out of Stock'
-                    : addedFeedback
-                    ? 'Added to Bag!'
-                    : 'Add to Shopping Bag'}
-                </span>
-              </Button>
-              <button
-                onClick={() => toggleWishlist(product.id, product.name)}
-                aria-label={wished ? 'Remove from wishlist' : 'Add to wishlist'}
-                className={`flex h-12 w-12 items-center justify-center rounded-full border transition-all duration-300 ${
-                  wished
-                    ? 'border-terracotta bg-terracotta text-white shadow-xs'
-                    : 'border-espresso/15 bg-white text-espresso hover:border-espresso'
-                }`}
-              >
-                <Heart size={19} fill={wished ? 'currentColor' : 'none'} className={wished ? 'animate-wiggle' : ''} />
-              </button>
+            <div className="space-y-2.5 pt-2" style={fadeInStyle(0.26)}>
+              <div className="flex gap-2.5">
+                <Button
+                  variant="forest"
+                  size="lg"
+                  magnetic
+                  className="flex-1 group py-4 rounded-full shadow-sm"
+                  onClick={handleAddToCart}
+                  disabled={!product.inStock || (Boolean(product.variants?.length) && !selectedVariant?.available)}
+                >
+                  <ShoppingBag size={18} className={addedFeedback ? 'animate-wiggle' : ''} />
+                  <span>
+                    {!product.inStock || (Boolean(product.variants?.length) && !selectedVariant?.available)
+                      ? 'Out of Stock'
+                      : addedFeedback
+                      ? 'Added to Bag!'
+                      : 'Add to Bag'}
+                  </span>
+                </Button>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="flex-1 py-4 rounded-full shadow-sm"
+                  onClick={handleBuyNow}
+                  disabled={!product.inStock || (Boolean(product.variants?.length) && !selectedVariant?.available)}
+                >
+                  <Zap size={16} />
+                  <span>Buy Now</span>
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => toggleWishlist(product.id, product.name)}
+                  aria-label={wished ? 'Remove from wishlist' : 'Add to wishlist'}
+                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border transition-all duration-300 ${
+                    wished
+                      ? 'border-terracotta bg-terracotta text-white shadow-xs'
+                      : 'border-espresso/15 bg-white text-espresso hover:border-espresso'
+                  }`}
+                >
+                  <Heart size={19} fill={wished ? 'currentColor' : 'none'} className={wished ? 'animate-wiggle' : ''} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleShare()}
+                  aria-label="Share product"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-espresso/15 bg-white text-espresso hover:border-espresso transition-all"
+                >
+                  <Share2 size={18} />
+                </button>
+              </div>
+
+              {shareOpen && (
+                <div className="rounded-2xl bg-white border border-espresso/12 p-3.5 shadow-sm flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyShareLink()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-linen text-espresso font-medium hover:bg-espresso/10 transition"
+                  >
+                    {copiedLink ? <Check size={13} className="text-forest" /> : <Copy size={13} />}
+                    <span>{copiedLink ? 'Link Copied!' : 'Copy Link'}</span>
+                  </button>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(`Discover ${product.name} at VJ Collection. ${canonicalUrl}`)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 font-medium hover:bg-emerald-100 transition"
+                  >
+                    WhatsApp
+                  </a>
+                  <a
+                    href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(canonicalUrl)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-800 font-medium hover:bg-blue-100 transition"
+                  >
+                    Facebook
+                  </a>
+                  <a
+                    href={`https://pinterest.com/pin/create/button/?url=${encodeURIComponent(canonicalUrl)}&media=${encodeURIComponent(product.images[0] || '')}&description=${encodeURIComponent(`Discover ${product.name} at VJ Collection.`)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-800 font-medium hover:bg-rose-100 transition"
+                  >
+                    Pinterest
+                  </a>
+                  <a
+                    href={`mailto:?subject=${encodeURIComponent(`${product.name} | VJ Collection`)}&body=${encodeURIComponent(`Discover ${product.name} at VJ Collection: ${canonicalUrl}`)}`}
+                    className="px-3 py-1.5 rounded-xl bg-linen text-espresso font-medium hover:bg-espresso/10 transition"
+                  >
+                    Email
+                  </a>
+                </div>
+              )}
             </div>
+
+            {/* Live Shiprocket Delivery Estimate */}
+            <form onSubmit={(e) => void handleCheckPincode(e)} className="rounded-2xl bg-white p-4 border border-espresso/10 space-y-2.5 shadow-xs">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-espresso flex items-center gap-1.5">
+                <MapPin size={13} className="text-terracotta" />
+                Check Delivery Estimate
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={etaPin}
+                  onChange={(e) => setEtaPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Enter 6-digit PIN code"
+                  className="flex-1 px-3 py-2 text-xs rounded-xl bg-linen border border-espresso/15 focus:outline-none focus:border-espresso"
+                />
+                <button
+                  type="submit"
+                  disabled={etaLoading}
+                  className="px-4 py-2 rounded-xl bg-espresso text-ivory text-xs font-semibold hover:bg-espresso/90 transition disabled:opacity-50"
+                >
+                  {etaLoading ? 'Checking…' : 'Check'}
+                </button>
+              </div>
+              {etaResult && (
+                <p className={`text-xs font-medium ${etaResult.ok ? 'text-forest' : 'text-terracotta'}`}>
+                  {etaResult.text}
+                </p>
+              )}
+            </form>
 
             {/* Delivery & Trust Highlights */}
             <div className="rounded-2xl bg-white p-4 border border-espresso/10 space-y-2.5 text-xs text-espresso-soft shadow-xs">
@@ -783,7 +1047,52 @@ export default function ProductPage() {
             </div>
           </div>
         )}
+
+        {/* Recently Viewed Products */}
+        {(() => {
+          const recentProducts = recentSlugs
+            .map((s) => products.find((p) => p.slug === s))
+            .filter((p): p is NonNullable<typeof p> => Boolean(p))
+            .slice(0, 4);
+          if (recentProducts.length === 0) return null;
+          return (
+            <div className="mt-16 pt-12 border-t border-espresso/10">
+              <div className="mb-8">
+                <span className="text-xs font-semibold uppercase tracking-[0.24em] text-espresso-light">Your Browsing History</span>
+                <h2 className="mt-1 font-serif text-2xl font-light text-espresso">Recently Viewed</h2>
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
+                {recentProducts.map((p) => (
+                  <ProductCard key={p.id} product={p} />
+                ))}
+              </div>
+            </div>
+          );
+        })()}
       </div>
+
+      {/* Full-Screen Image Lightbox */}
+      {lightboxOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(false)}
+            aria-label="Close image viewer"
+            className="absolute top-4 right-4 h-10 w-10 rounded-full bg-white/15 text-white hover:bg-white/25 flex items-center justify-center transition"
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={product.media?.[activeImage]?.url || product.images[activeImage] || product.images[0]}
+            alt={product.name}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[88vh] max-w-[92vw] object-contain rounded-xl"
+          />
+        </div>
+      )}
 
       {/* Mobile Sticky Add to Bag Bar */}
       <div className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-[#F6F2E9]/98 backdrop-blur-md border-t border-espresso/12 p-3.5 flex items-center justify-between gap-4 shadow-xl">

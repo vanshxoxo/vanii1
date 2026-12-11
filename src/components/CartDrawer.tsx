@@ -1,4 +1,4 @@
-import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, Truck, ShieldCheck } from 'lucide-react';
+import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, Truck, ShieldCheck, Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../useStore';
 import { formatINR } from '../data';
@@ -8,7 +8,7 @@ import { usePublicStoreSettings } from '../lib/storeSettings';
 
 export default function CartDrawer() {
   const { freeShippingThreshold: FREE_SHIPPING_THRESHOLD } = usePublicStoreSettings();
-  const { cart, isCartOpen, closeCart, updateCartQuantity, removeFromCart, cartTotal } = useStore();
+  const { cart, isCartOpen, closeCart, updateCartQuantity, removeFromCart, cartTotal, toggleWishlist, isWishlisted } = useStore();
 
   useEffect(() => {
     if (isCartOpen) {
@@ -147,8 +147,21 @@ export default function CartDrawer() {
                           </button>
                         </div>
                         <p className="text-[11px] text-espresso-light mt-0.5">
-                          {item.color} &middot; Option: {item.size}
+                          {item.color} &middot; {item.size}
                         </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!isWishlisted(item.productId)) {
+                              toggleWishlist(item.productId, item.name);
+                            }
+                            removeFromCart(item.productId, item.color, item.size);
+                          }}
+                          className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-espresso-soft hover:text-terracotta transition-colors"
+                        >
+                          <Heart size={11} />
+                          <span>Move to Wishlist</span>
+                        </button>
                       </div>
 
                       <div className="flex items-center justify-between pt-2 mt-2 border-t border-espresso/6">
