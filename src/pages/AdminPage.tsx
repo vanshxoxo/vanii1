@@ -848,10 +848,12 @@ export default function AdminPage() {
   async function generateMatrixFromWizard(
     sizes: string[],
     colours: { name: string; hex: string }[],
-    defaultStock: number
+    defaultStock: number,
+    replaceOldVariants = false
   ) {
     if (!supabase || !selectedProduct) return;
-    const existingCombos = new Set(variants.map((v) => `${v.size}:::${v.colour}`));
+    const existingCombos = new Map(variants.map((v) => [`${v.size}:::${v.colour}`, v]));
+    const keepIds = new Set<string>();
     const prodType = productForm.product_type || 'kids';
     const prefixMap: Record<Department, string> = {
       kids: 'LL',
@@ -866,7 +868,15 @@ export default function AdminPage() {
     for (const col of colours) {
       for (const sz of sizes) {
         const comboKey = `${sz}:::${col.name}`;
-        if (existingCombos.has(comboKey)) continue;
+        const existing = existingCombos.get(comboKey);
+        if (existing) {
+          keepIds.add(existing.id);
+          if (replaceOldVariants) {
+            await supabase.from('product_variants').update({ is_active: true }).eq('id', existing.id);
+            await supabase.rpc('set_variant_stock', { p_variant_id: existing.id, p_quantity: defaultStock });
+          }
+          continue;
+        }
 
         const sizeCode = sz.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 5) || 'STD';
         const colourCode = col.name.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'COL';
@@ -890,6 +900,7 @@ export default function AdminPage() {
           .single();
 
         if (!vError && newV) {
+          keepIds.add(newV.id);
           await supabase.rpc('set_variant_stock', {
             p_variant_id: newV.id,
             p_quantity: defaultStock,
@@ -898,7 +909,15 @@ export default function AdminPage() {
         }
       }
     }
-    report(`Generated ${created} new variants with ${defaultStock} units opening stock.`);
+    if (replaceOldVariants) {
+      const toDeactivate = variants.filter((v) => !keepIds.has(v.id) && v.is_active).map((v) => v.id);
+      if (toDeactivate.length > 0) {
+        await supabase.from('product_variants').update({ is_active: false }).in('id', toDeactivate);
+      }
+      report(`Saved simple product SKU with ${defaultStock} units in stock.`);
+    } else {
+      report(`Generated ${created} new variants with ${defaultStock} units opening stock.`);
+    }
     await selectProduct(selectedProduct);
   }
 

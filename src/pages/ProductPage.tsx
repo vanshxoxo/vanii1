@@ -323,7 +323,7 @@ export default function ProductPage() {
           ]}
         />
 
-        <div className="mt-8 grid lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+        <div className="mt-5 grid lg:grid-cols-12 gap-8 lg:gap-10 items-start">
           {/* Left: Gallery Column (sticky on desktop, zero stretched empty space) */}
           <div
             className="lg:col-span-7 lg:sticky lg:top-28 flex flex-col-reverse sm:flex-row gap-4 items-start focus:outline-none"
@@ -492,7 +492,7 @@ export default function ProductPage() {
           </div>
 
           {/* Right: Sticky Information Column */}
-          <div className="lg:col-span-5 flex flex-col gap-6 lg:py-2">
+          <div className="lg:col-span-5 flex flex-col gap-4 lg:py-1">
             <div style={fadeInStyle(0.08)}>
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.24em] text-terracotta">

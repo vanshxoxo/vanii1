@@ -41,7 +41,12 @@ interface ProductWizardProps {
   onRemoveProductMedia: (linkId: string) => Promise<void>;
   onSetPrimaryMedia: (linkId: string) => Promise<void>;
   onReorderProductMedia?: (linkId: string, direction: 'up' | 'down') => Promise<void>;
-  onGenerateMatrix: (sizes: string[], colours: { name: string; hex: string }[], defaultStock: number) => Promise<void>;
+  onGenerateMatrix: (
+    sizes: string[],
+    colours: { name: string; hex: string }[],
+    defaultStock: number,
+    replaceOldVariants?: boolean
+  ) => Promise<void>;
   onQuickToggleStatus: (status: 'draft' | 'published' | 'archived') => Promise<void>;
   onBackToList: () => void;
   pendingApprovals: (prod: any) => string[];
@@ -278,16 +283,12 @@ export default function ProductWizard({
     }
   };
 
-  // Save Simple Product (1 SKU + 1 Inventory Record, no forced combinations)
+  // Save Simple Product (1 SKU + 1 Inventory Record, deactivating any old combinations)
   const handleSaveSimpleInventory = async () => {
     setIsGeneratingMatrix(true);
     try {
       const stock = Math.max(0, parseInt(simpleStockInput, 10) || 0);
-      if (variants.length === 1) {
-        await onSaveVariant({ ...variants[0], stock });
-      } else {
-        await onGenerateMatrix(['Standard'], [{ name: 'Default', hex: '#D4AF37' }], stock);
-      }
+      await onGenerateMatrix(['Standard'], [{ name: 'Default', hex: '#D4AF37' }], stock, true);
     } finally {
       setIsGeneratingMatrix(false);
     }
