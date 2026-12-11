@@ -1715,6 +1715,30 @@ export default function ProductWizard({
                   </span>
                 )}
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1">
+                  Cost Price (Admin-only ₹)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-ink-muted">
+                    ₹
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Optional internal cost"
+                    value={specs.costPrice || ''}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) => updateSpec('costPrice', e.target.value)}
+                    className="w-full pl-8 pr-3.5 py-2.5 text-sm font-semibold rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
+                  />
+                </div>
+                <span className="text-[11px] text-ink-muted mt-1 block">
+                  Private margin reference — never shown on the storefront
+                </span>
+              </div>
             </div>
 
             {/* Curated Collections */}
@@ -1872,6 +1896,34 @@ export default function ProductWizard({
                 onChange={(e) => updateSpec('shippingWeight', e.target.value)}
                 className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1">
+                Package Dimensions (L × W × H cm)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. 20 × 15 × 5 cm"
+                value={specs.packageDimensions || ''}
+                onChange={(e) => updateSpec('packageDimensions', e.target.value)}
+                className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1">
+                Shipping Category
+              </label>
+              <select
+                value={specs.shippingCategory || 'standard'}
+                onChange={(e) => updateSpec('shippingCategory', e.target.value)}
+                className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FAF7F0] border border-[#E8E2D9] focus:outline-none focus:border-clay"
+              >
+                <option value="standard">Standard Insured Parcel</option>
+                <option value="fragile">Fragile / Cushioned Jewellery Box</option>
+                <option value="bulky">Bulky Textile / Bedding</option>
+              </select>
             </div>
 
             <div className="sm:col-span-2">

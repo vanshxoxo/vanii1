@@ -146,9 +146,14 @@ export default function CartDrawer() {
                             <Trash2 size={15} />
                           </button>
                         </div>
-                        <p className="text-[11px] text-espresso-light mt-0.5">
-                          {item.color} &middot; {item.size}
-                        </p>
+                        {(() => {
+                          const parts = [item.color, item.size].filter(
+                            (v) => v && !['default', 'standard', 'standard set'].includes(v.trim().toLowerCase())
+                          );
+                          return parts.length > 0 ? (
+                            <p className="text-[11px] text-espresso-light mt-0.5">{parts.join(' · ')}</p>
+                          ) : null;
+                        })()}
                         <button
                           type="button"
                           onClick={() => {

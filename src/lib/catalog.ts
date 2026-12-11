@@ -63,7 +63,7 @@ export function useCatalog(): CatalogResult {
         const canonicalFromType = getCanonicalDepartmentId(row.product_type);
         const catDepartment = (canonicalFromType || matchedDeptCat?.department || (productCats.find((c: any) => c.department)?.department) || (ageNames.length > 0 ? 'kids' : 'kids')) as Department;
         const resolvedDepartment: Department = catDepartment;
-        const variants = row.product_variants || [];
+        const variants = (row.product_variants || []).filter((v: any) => v.is_active !== false);
         const gallery = (row.product_media || []).sort((a: any, b: any) => {
           const aPrimaryImg = a.is_primary && a.media_assets?.resource_type !== 'video' ? 1 : 0;
           const bPrimaryImg = b.is_primary && b.media_assets?.resource_type !== 'video' ? 1 : 0;
@@ -94,15 +94,23 @@ export function useCatalog(): CatalogResult {
         });
         const images = [...imagePairsByUrl.values()];
         const media = [...mediaItemsByUrl.values()];
-        const colors = [...new Map(variants.map((variant: any) => [variant.colour, { name: variant.colour, hex: variant.colour_hex || undefined }])).values()] as Product['colors'];
-        const sizes = [...new Set(variants.map((variant: any) => variant.size))] as string[];
+        const PLACEHOLDER_OPTIONS = new Set(['default', 'standard', 'standard set', 'one size', 'free size', 'n/a', 'na']);
+        const rawColors = [...new Map(variants.map((variant: any) => [variant.colour, { name: variant.colour, hex: variant.colour_hex || undefined }])).values()] as Product['colors'];
+        const rawSizes = [...new Set(variants.map((variant: any) => variant.size))] as string[];
+        const hasOnlyPlaceholderColor =
+          rawColors.length <= 1 && (!rawColors[0] || PLACEHOLDER_OPTIONS.has(String(rawColors[0].name).trim().toLowerCase()));
+        const hasOnlyPlaceholderSize =
+          rawSizes.length <= 1 && (!rawSizes[0] || PLACEHOLDER_OPTIONS.has(String(rawSizes[0]).trim().toLowerCase()));
+        const isSimpleProduct = variants.length <= 1 && hasOnlyPlaceholderColor && hasOnlyPlaceholderSize;
+        const colors = hasOnlyPlaceholderColor ? [] : rawColors;
+        const sizes = hasOnlyPlaceholderSize ? [] : rawSizes;
         const collections = (row.collection_products || []).map((entry: any) => entry.collections?.slug);
         return {
           id: row.id, slug: row.slug, name: row.name, description: row.description,
           price: Number(row.price), originalPrice: row.compare_at_price ? Number(row.compare_at_price) : undefined,
           category: mainCategory, department: resolvedDepartment, productType: resolvedDepartment,
           specifications: row.specifications || {},
-          ages: ageNames, sizes, colors,
+          ages: ageNames, sizes, colors, isSimpleProduct,
           images: images.map((image) => image.url), imageSrcSets: images.map((image) => image.srcSet), imageAltTexts: images.map((image) => image.alt),
           media,
           fabric: row.fabric_composition || row.material || '', material: row.material || '', care: row.care_instructions || '',

@@ -992,9 +992,14 @@ export default function CheckoutPage() {
                     />
                     <div className="flex-1 min-w-0">
                       <p className="font-serif text-xs font-medium text-charcoal truncate">{item.name}</p>
-                      <p className="text-[11px] text-charcoal-light">
-                        {item.color} · Option: {item.size}
-                      </p>
+                      {(() => {
+                        const parts = [item.color, item.size].filter(
+                          (v) => v && !['default', 'standard', 'standard set'].includes(v.trim().toLowerCase())
+                        );
+                        return parts.length > 0 ? (
+                          <p className="text-[11px] text-charcoal-light">{parts.join(' · ')}</p>
+                        ) : null;
+                      })()}
                       <p className="text-[11px] text-charcoal-soft mt-1">
                         Qty: {item.quantity} × {formatINR(item.price)}
                       </p>

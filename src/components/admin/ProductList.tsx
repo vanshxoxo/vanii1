@@ -79,6 +79,8 @@ export default function ProductList({
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock'>('all');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [isDuplicatingId, setIsDuplicatingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isBulkBusy, setIsBulkBusy] = useState(false);
   const [showTypeModal, setShowTypeModal] = useState(false);
 
   // Filtered Products
@@ -266,7 +268,49 @@ export default function ProductList({
           </div>
 
           {/* View Toggle */}
-          <div className="flex items-center gap-1 bg-[#FAF7F0] p-1 rounded-xl border border-[#E8E2D9] self-start md:self-auto shrink-0">
+          <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
+            {selectedIds.length > 0 && onQuickToggleStatus && (
+              <div className="flex items-center gap-1.5 bg-[#FAF7F0] px-2.5 py-1 rounded-xl border border-[#E8E2D9]">
+                <span className="text-[11px] font-semibold text-ink">{selectedIds.length} selected</span>
+                <button
+                  type="button"
+                  disabled={isBulkBusy}
+                  onClick={async () => {
+                    setIsBulkBusy(true);
+                    try {
+                      for (const id of selectedIds) {
+                        await onQuickToggleStatus('published', id);
+                      }
+                      setSelectedIds([]);
+                    } finally {
+                      setIsBulkBusy(false);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold disabled:opacity-50"
+                >
+                  Bulk Publish
+                </button>
+                <button
+                  type="button"
+                  disabled={isBulkBusy}
+                  onClick={async () => {
+                    setIsBulkBusy(true);
+                    try {
+                      for (const id of selectedIds) {
+                        await onQuickToggleStatus('archived', id);
+                      }
+                      setSelectedIds([]);
+                    } finally {
+                      setIsBulkBusy(false);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-[11px] font-semibold disabled:opacity-50"
+                >
+                  Bulk Archive
+                </button>
+              </div>
+            )}
+            <div className="flex items-center gap-1 bg-[#FAF7F0] p-1 rounded-xl border border-[#E8E2D9]">
             <button
               onClick={() => setViewMode('table')}
               className={`p-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition ${
@@ -287,6 +331,7 @@ export default function ProductList({
               <LayoutGrid className="w-4 h-4" />
               <span className="hidden sm:inline">Cards</span>
             </button>
+            </div>
           </div>
         </div>
 
@@ -386,6 +431,21 @@ export default function ProductList({
             <table className="w-full text-left text-xs">
               <thead className="bg-[#FAF7F0] border-b border-[#E8E2D9] text-ink-muted uppercase tracking-wider font-semibold">
                 <tr>
+                  <th className="py-3 pl-4 pr-2 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visible products"
+                      checked={filteredProducts.length > 0 && filteredProducts.every((p) => selectedIds.includes(p.id))}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedIds(filteredProducts.map((p) => p.id));
+                        } else {
+                          setSelectedIds([]);
+                        }
+                      }}
+                      className="accent-clay rounded"
+                    />
+                  </th>
                   <th className="py-3 px-4">Item & Department</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">Price</th>
@@ -413,6 +473,21 @@ export default function ProductList({
                         isSelected ? 'bg-cream/40' : ''
                       }`}
                     >
+                      {/* Bulk Select Checkbox */}
+                      <td className="py-3.5 pl-4 pr-2" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${p.name}`}
+                          checked={selectedIds.includes(p.id)}
+                          onChange={(e) => {
+                            setSelectedIds((prev) =>
+                              e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id)
+                            );
+                          }}
+                          className="accent-clay rounded"
+                        />
+                      </td>
+
                       {/* Product Info */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">

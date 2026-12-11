@@ -84,6 +84,7 @@ export interface Product {
   ages: AgeGroup[];
   sizes: string[];
   colors: ColorOption[];
+  isSimpleProduct?: boolean;
   images: string[];
   imageSrcSets?: string[];
   media?: {

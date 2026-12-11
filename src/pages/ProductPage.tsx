@@ -162,18 +162,20 @@ export default function ProductPage() {
   const availableDefaultColor = product.colors.find((color) =>
     product.variants?.some((variant) => variant.colour === color.name && variant.available)
   )?.name;
-  const chosenColor = selectedColor || availableDefaultColor || product.colors[0]?.name;
+  const chosenColor = selectedColor || availableDefaultColor || product.colors[0]?.name || product.variants?.[0]?.colour || 'Default';
   const availableDefaultSize = product.sizes.find((size) =>
     product.variants?.some(
       (variant) => variant.size === size && (!chosenColor || variant.colour === chosenColor) && variant.available
     )
   );
-  const chosenSize = selectedSize || availableDefaultSize || product.sizes[0];
-  const selectedVariant = product.variants?.find((variant) => variant.colour === chosenColor && variant.size === chosenSize);
+  const chosenSize = selectedSize || availableDefaultSize || product.sizes[0] || product.variants?.[0]?.size || 'Standard';
+  const selectedVariant =
+    product.variants?.find((variant) => variant.colour === chosenColor && variant.size === chosenSize) ||
+    product.variants?.[0];
   const displayPrice = selectedVariant?.price ?? product.price;
 
-  const showColorSelector = product.colors.length > 1;
-  const showSizeSelector = product.sizes.length > 1;
+  const showColorSelector = !product.isSimpleProduct && product.colors.length > 1;
+  const showSizeSelector = !product.isSimpleProduct && product.sizes.length > 1;
 
   const switchMediaForVariant = (nextColor?: string | null, nextSize?: string | null) => {
     if (!product.media?.length || !product.variants?.length) return;
