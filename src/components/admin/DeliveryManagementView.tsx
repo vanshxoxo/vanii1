@@ -673,14 +673,27 @@ export default function DeliveryManagementView({
                                 >
                                   <Receipt className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  onClick={() => void handleSchedulePickup(order.id)}
-                                  disabled={isActionBusy}
-                                  className="p-1.5 rounded-lg border border-[#E8E2D9] text-ink-muted hover:text-ink hover:border-ink transition"
-                                  title="Schedule Courier Pickup"
-                                >
-                                  <Calendar className="w-3.5 h-3.5" />
-                                </button>
+                                {!['pickup_scheduled', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered'].includes(
+                                  shipment?.status
+                                ) && (
+                                  <button
+                                    onClick={() => void handleSchedulePickup(order.id)}
+                                    disabled={isActionBusy}
+                                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border transition ${
+                                      shipment?.provider_payload?.pickup_error
+                                        ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold'
+                                        : 'border-[#E8E2D9] text-ink-muted hover:text-ink hover:border-ink'
+                                    }`}
+                                    title={
+                                      shipment?.provider_payload?.pickup_error
+                                        ? 'Retry Courier Pickup'
+                                        : 'Schedule Courier Pickup'
+                                    }
+                                  >
+                                    <Calendar className="w-3.5 h-3.5" />
+                                    {shipment?.provider_payload?.pickup_error && <span>Retry Pickup</span>}
+                                  </button>
+                                )}
                                 <button
                                   onClick={() =>
                                     void invokeShiprocket({ action: 'track', order_id: order.id }, 'Sync failed.')

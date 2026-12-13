@@ -433,20 +433,46 @@ Deno.serve(async (request) => {
   if (action === "schedule_pickup") {
     const { data: shipment } = await service
       .from("shipments")
-      .select("id,shipment_id,awb_code,status")
+      .select("id,shipment_id,awb_code,status,provider_payload")
       .eq("order_id", orderId)
       .eq("provider", "shiprocket")
       .maybeSingle();
     if (!shipment?.shipment_id) return reply({ error: "Shipment does not exist yet." }, 400);
     if (!shipment.awb_code) return reply({ error: "Assign an AWB before scheduling courier pickup." }, 400);
     if (shipment.status === "cancelled") return reply({ error: "Cannot schedule pickup for a cancelled shipment." }, 409);
+    if (["pickup_scheduled", "picked_up", "in_transit", "out_for_delivery", "delivered"].includes(shipment.status)) {
+      return reply({ success: true, already_scheduled: true, status: shipment.status });
+    }
 
+    const existingPayload = asRecord(shipment.provider_payload);
     try {
       const pickupResult = await provider.schedulePickup(shipment.shipment_id, body.pickup_date);
-      await service.from("shipments").update({ status: "pickup_scheduled" }).eq("id", shipment.id);
+      await service
+        .from("shipments")
+        .update({
+          status: "pickup_scheduled",
+          provider_payload: {
+            ...existingPayload,
+            status: "pickup_scheduled",
+            pickup_scheduled: true,
+            pickup_error: null,
+          },
+        })
+        .eq("id", shipment.id);
       return reply({ success: true, pickup: pickupResult });
     } catch (err: any) {
-      return reply({ error: err?.message || "Pickup scheduling failed." }, 502);
+      const errMsg = err?.message || "Pickup scheduling failed.";
+      await service
+        .from("shipments")
+        .update({
+          provider_payload: {
+            ...existingPayload,
+            pickup_scheduled: false,
+            pickup_error: errMsg,
+          },
+        })
+        .eq("id", shipment.id);
+      return reply({ error: errMsg }, 502);
     }
   }
 
