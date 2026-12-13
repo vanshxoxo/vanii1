@@ -578,6 +578,9 @@ export async function dispatchShiprocketOrder(
 
     let awbCode: string | null = null;
     let courierName: string | null = null;
+    let finalShipmentStatus = "created";
+    let pickupScheduled = false;
+    let pickupError: string | null = null;
     try {
       const snapshotCourierId = asRecord(asRecord(order.shipping_address_snapshot).selected_courier).id;
       const effectiveCourierId =
@@ -596,13 +599,28 @@ export async function dispatchShiprocketOrder(
 
       if (awbCode) {
         const trackingUrl = `https://shiprocket.co/tracking/${encodeURIComponent(awbCode)}`;
+        if ((Deno.env.get("SHIPROCKET_AUTO_SCHEDULE_PICKUP") || "true").toLowerCase() !== "false") {
+          try {
+            await provider.schedulePickup(String(createdShipmentId));
+            finalShipmentStatus = "pickup_scheduled";
+            pickupScheduled = true;
+          } catch (pkErr: unknown) {
+            pickupError = pkErr instanceof Error ? pkErr.message : String(pkErr);
+            console.error("Pickup scheduling notice:", pickupError);
+          }
+        }
         await service
           .from("shipments")
           .update({
             awb_code: awbCode,
             courier_name: courierName,
             tracking_url: trackingUrl,
-            status: "created",
+            status: finalShipmentStatus,
+            provider_payload: {
+              status: finalShipmentStatus,
+              pickup_scheduled: pickupScheduled,
+              ...(pickupError ? { pickup_error: pickupError } : {}),
+            },
           })
           .eq("id", claimRecord.id);
       }
@@ -618,12 +636,17 @@ export async function dispatchShiprocketOrder(
       await service.from("customer_notifications").insert({
         customer_id: order.customer_id,
         order_id: order.id,
-        event_type: "shipment_created",
-        title: "Shipment Created",
+        event_type: pickupScheduled ? "pickup_scheduled" : "shipment_created",
+        title: pickupScheduled ? "Courier Pickup Scheduled" : "Shipment Created",
         message: `Shipment for order #${order.order_number} has been created with courier ${
           courierName || "partner"
-        }.${awbCode ? ` AWB: ${awbCode}` : ""}`,
-        metadata: { shipment_id: createdShipmentId, awb_code: awbCode, courier: courierName },
+        }.${awbCode ? ` AWB: ${awbCode}` : ""}${pickupScheduled ? " Courier pickup is scheduled." : ""}`,
+        metadata: {
+          shipment_id: createdShipmentId,
+          awb_code: awbCode,
+          courier: courierName,
+          pickup_scheduled: pickupScheduled,
+        },
       });
     } catch {
       // Non-blocking notification insert
@@ -638,7 +661,9 @@ export async function dispatchShiprocketOrder(
         awb_code: awbCode,
         courier_name: courierName,
         tracking_url: awbCode ? `https://shiprocket.co/tracking/${encodeURIComponent(awbCode)}` : null,
-        status: "created",
+        status: finalShipmentStatus,
+        pickup_scheduled: pickupScheduled,
+        ...(pickupError ? { pickup_error: pickupError } : {}),
       },
     };
   } catch (err: unknown) {
