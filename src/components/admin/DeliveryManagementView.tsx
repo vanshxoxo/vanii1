@@ -623,6 +623,16 @@ export default function DeliveryManagementView({
                           >
                             {(shipment?.status || 'created').replace(/_/g, ' ')}
                           </span>
+                          {shipment?.awb_code && shipment?.status === 'created' && (
+                            <span className="block text-[10px] text-amber-700 font-semibold mt-1">
+                              Pickup not scheduled yet
+                            </span>
+                          )}
+                          {shipment?.provider_payload?.pickup_error && (
+                            <span className="block text-[10px] text-rose-700 mt-0.5 max-w-[200px] truncate" title={String(shipment.provider_payload.pickup_error)}>
+                              Pickup error: {String(shipment.provider_payload.pickup_error)}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3.5 text-right">
                           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
