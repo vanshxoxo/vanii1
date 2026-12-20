@@ -23,7 +23,17 @@ import type { Department } from '../types';
 
 export default function Header() {
   const { freeShippingThreshold } = usePublicStoreSettings();
-  const { cartCount, wishlist, openCart, openSearch, openMobileNav, cartPulse } = useStore();
+  const {
+    cartCount,
+    wishlist,
+    openCart,
+    openSearch,
+    openMobileNav,
+    isCartOpen,
+    isSearchOpen,
+    isMobileNavOpen,
+    cartPulse,
+  } = useStore();
   const location = useLocation();
   const [scrolled, setScrolled] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<Department | null>(null);
@@ -124,8 +134,11 @@ export default function Header() {
             {/* Left: Mobile Toggle & Desktop Editorial Links */}
             <div className="flex items-center gap-6 lg:flex-1">
               <button
+                type="button"
                 onClick={openMobileNav}
                 aria-label="Open navigation menu"
+                aria-expanded={isMobileNavOpen}
+                aria-controls="mobile-nav-drawer"
                 className="lg:hidden min-h-11 min-w-11 -ml-2 inline-flex items-center justify-center text-espresso hover:text-terracotta transition-colors"
               >
                 <Menu size={22} />
@@ -169,8 +182,11 @@ export default function Header() {
             {/* Right: Search, Account, Wishlist, Cart */}
             <div className="flex items-center gap-1 sm:gap-2.5 lg:flex-1 justify-end">
               <button
+                type="button"
                 onClick={openSearch}
                 aria-label="Search all departments"
+                aria-expanded={isSearchOpen}
+                aria-controls="search-overlay-dialog"
                 className="min-h-10 min-w-10 inline-flex items-center justify-center rounded-full text-espresso hover:text-terracotta hover:bg-espresso/5 transition-colors"
               >
                 <Search size={18} />
@@ -198,8 +214,11 @@ export default function Header() {
               </Link>
 
               <button
+                type="button"
                 onClick={openCart}
-                aria-label="Shopping bag"
+                aria-label={`Shopping bag (${cartCount} items)`}
+                aria-expanded={isCartOpen}
+                aria-controls="cart-drawer-dialog"
                 className="min-h-10 px-3 sm:px-3.5 inline-flex items-center gap-2 rounded-full border border-espresso/15 bg-white text-espresso hover:border-espresso hover:bg-ivory transition-all shadow-xs"
               >
                 <ShoppingBag size={17} />

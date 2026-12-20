@@ -17,24 +17,24 @@ export default {
         'forest-light': '#365445',
         'forest-soft': '#E8EDE9',
 
-        // Rich Espresso / Charcoal Typography
+        // Rich Espresso / Charcoal Typography (WCAG 2.2 AA tuned on ivory #F6F2E9)
         espresso: '#302821',
-        'espresso-soft': '#574C42',
-        'espresso-light': '#7C7167',
+        'espresso-soft': '#4F443B',
+        'espresso-light': '#5E5349',
         charcoal: '#302821',
-        'charcoal-soft': '#574C42',
-        'charcoal-light': '#7C7167',
+        'charcoal-soft': '#4F443B',
+        'charcoal-light': '#5E5349',
 
-        // Muted Terracotta Accent
-        terracotta: '#B96F55',
-        'terracotta-dark': '#97553F',
+        // Muted Terracotta Accent (WCAG 2.2 AA >= 4.5:1 on ivory)
+        terracotta: '#94503A',
+        'terracotta-dark': '#7D412E',
         'terracotta-soft': '#F8ECE8',
-        clay: '#B96F55', // Backward compatibility alias
+        clay: '#94503A', // Backward compatibility alias
 
         // Antique Brass Highlights
-        brass: '#B08A52',
-        'brass-dark': '#8E6C3A',
-        'brass-light': '#C7A56E',
+        brass: '#C9A66B',
+        'brass-dark': '#78592C',
+        'brass-light': '#DEC28E',
         'brass-soft': '#F7F2E8',
         butter: '#D6B87A', // Backward compatibility alias
 
@@ -55,9 +55,9 @@ export default {
         // Preserved compatibility aliases
         cream: '#F6F2E9',
         ink: '#302821',
-        'ink-soft': '#574C42',
-        'ink-light': '#7C7167',
-        peach: '#B96F55',
+        'ink-soft': '#4F443B',
+        'ink-light': '#5E5349',
+        peach: '#94503A',
       },
       fontFamily: {
         serif: ['Fraunces', 'Georgia', 'serif'],

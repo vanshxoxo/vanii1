@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { usePageMeta } from './lib/seo';
 import { StoreProvider } from './store';
 import Header from './components/Header';
@@ -10,15 +10,18 @@ import MobileNav from './components/MobileNav';
 import ToastContainer from './components/Toast';
 import ErrorBoundary from './components/ErrorBoundary';
 import HomePage from './pages/HomePage';
-import ShopPage from './pages/ShopPage';
-import ProductPage from './pages/ProductPage';
-import DepartmentLandingPage from './pages/DepartmentLandingPage';
-import CheckoutPage from './pages/CheckoutPage';
-import WishlistPage from './pages/WishlistPage';
-import AccountPage from './pages/AccountPage';
-import AdminPage from './pages/AdminPage';
-import OrdersPage from './pages/OrdersPage';
-import { ContactPage, FaqPage, PolicyPage } from './pages/StoreContentPage';
+
+const ShopPage = lazy(() => import('./pages/ShopPage'));
+const ProductPage = lazy(() => import('./pages/ProductPage'));
+const DepartmentLandingPage = lazy(() => import('./pages/DepartmentLandingPage'));
+const CheckoutPage = lazy(() => import('./pages/CheckoutPage'));
+const WishlistPage = lazy(() => import('./pages/WishlistPage'));
+const AccountPage = lazy(() => import('./pages/AccountPage'));
+const AdminPage = lazy(() => import('./pages/AdminPage'));
+const OrdersPage = lazy(() => import('./pages/OrdersPage'));
+const ContactPage = lazy(() => import('./pages/StoreContentPage').then((m) => ({ default: m.ContactPage })));
+const FaqPage = lazy(() => import('./pages/StoreContentPage').then((m) => ({ default: m.FaqPage })));
+const PolicyPage = lazy(() => import('./pages/StoreContentPage').then((m) => ({ default: m.PolicyPage })));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -81,10 +84,17 @@ export default function App() {
           <HandleHashScroll />
           <OAuthCallbackBridge />
           <div className="flex min-h-screen flex-col overflow-x-clip bg-ivory text-charcoal">
+            <a
+              href="#main-content"
+              className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-espresso focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-ivory focus:shadow-lg"
+            >
+              Skip to main content
+            </a>
             <Header />
-            <main className="flex-1">
+            <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
               <ErrorBoundary>
               <PageTransition>
+                <Suspense fallback={<div className="min-h-[50vh] flex items-center justify-center text-sm text-espresso-soft" role="status" aria-live="polite">Loading…</div>}>
                 <Routes>
                 <Route path="/" element={<HomePage />} />
                 {/* Department Landing Pages */}
@@ -122,6 +132,7 @@ export default function App() {
                 <Route path="/terms" element={<PolicyPage policyKey="terms" label="Terms & Conditions" />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
+              </Suspense>
             </PageTransition>
           </ErrorBoundary>
         </main>

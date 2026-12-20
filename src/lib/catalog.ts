@@ -9,14 +9,32 @@ export type StoreCollection = { id: string; name: string; slug: string; descript
 type CatalogResult = { products: Product[]; hasPublishedRecords: boolean; ages: AgeInfo[]; categories: CategoryInfo[]; collections: StoreCollection[]; hero: StoreHero | null; loading: boolean; error: string | null };
 
 const unavailable = !isSupabaseConfigured ? 'The store catalogue is unavailable because the Supabase connection is not configured.' : null;
+const CATALOG_CACHE_TTL_MS = 60_000;
+let cachedCatalog: { data: CatalogResult; fetchedAt: number } | null = null;
+let inflightCatalogPromise: Promise<CatalogResult> | null = null;
+
+export function invalidateCatalogCache() {
+  cachedCatalog = null;
+  inflightCatalogPromise = null;
+}
 
 export function useCatalog(): CatalogResult {
-  const [result, setResult] = useState<CatalogResult>({ products: [], hasPublishedRecords: false, ages: [], categories: [], collections: [], hero: null, loading: Boolean(supabase), error: unavailable });
+  const freshCache =
+    cachedCatalog && Date.now() - cachedCatalog.fetchedAt < CATALOG_CACHE_TTL_MS
+      ? cachedCatalog.data
+      : null;
+  const [result, setResult] = useState<CatalogResult>(
+    freshCache || { products: [], hasPublishedRecords: false, ages: [], categories: [], collections: [], hero: null, loading: Boolean(supabase), error: unavailable }
+  );
 
   useEffect(() => {
     if (!supabase) return;
+    if (cachedCatalog && Date.now() - cachedCatalog.fetchedAt < CATALOG_CACHE_TTL_MS) {
+      setResult(cachedCatalog.data);
+      return;
+    }
     let cancelled = false;
-    async function load() {
+    async function fetchCatalog(): Promise<CatalogResult> {
       const client = supabase!;
       const [productResponse, categoryResponse, heroResponse, collectionResponse] = await Promise.all([
         client
@@ -41,14 +59,12 @@ export function useCatalog(): CatalogResult {
           .eq('status', 'published')
           .order('display_order'),
       ]);
-      if (cancelled) return;
       const queryError = productResponse.error || categoryResponse.error;
       const variantIds = (productResponse.data || []).flatMap((row: any) => (row.product_variants || []).map((variant: any) => variant.id));
       const availabilityResponse = variantIds.length ? await supabase!.from('variant_availability').select('variant_id,is_available').in('variant_id', variantIds) : { data: [], error: null };
       const catalogError = queryError || availabilityResponse.error;
       if (catalogError) {
-        setResult({ products: [], hasPublishedRecords: Boolean(productResponse.data?.length), ages: [], categories: [], collections: [], hero: null, loading: false, error: catalogError.message });
-        return;
+        return { products: [], hasPublishedRecords: Boolean(productResponse.data?.length), ages: [], categories: [], collections: [], hero: null, loading: false, error: catalogError.message };
       }
 
       const rows = productResponse.data || [];
@@ -182,11 +198,22 @@ export function useCatalog(): CatalogResult {
         const cover = Array.isArray(row.cover) ? row.cover[0] : row.cover;
         return { id: row.id, name: row.name, slug: row.slug, description: row.description, image: cover ? publicMediaUrl(cover as RawAsset, 800) : '' };
       });
-      setResult({ products, hasPublishedRecords: rows.length > 0, ages, categories, collections, hero, loading: false, error: null });
+      const payload: CatalogResult = { products, hasPublishedRecords: rows.length > 0, ages, categories, collections, hero, loading: false, error: null };
+      cachedCatalog = { data: payload, fetchedAt: Date.now() };
+      return payload;
     }
-    void load().catch((cause) => {
-      if (!cancelled) setResult({ products: [], hasPublishedRecords: false, ages: [], categories: [], collections: [], hero: null, loading: false, error: cause instanceof Error ? cause.message : 'The store catalogue could not be loaded.' });
-    });
+    if (!inflightCatalogPromise) {
+      inflightCatalogPromise = fetchCatalog().finally(() => {
+        inflightCatalogPromise = null;
+      });
+    }
+    void inflightCatalogPromise
+      .then((payload) => {
+        if (!cancelled) setResult(payload);
+      })
+      .catch((cause) => {
+        if (!cancelled) setResult({ products: [], hasPublishedRecords: false, ages: [], categories: [], collections: [], hero: null, loading: false, error: cause instanceof Error ? cause.message : 'The store catalogue could not be loaded.' });
+      });
     return () => { cancelled = true; };
   }, []);
 

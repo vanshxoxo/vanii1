@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, ChevronDown, Gem, Shirt, Home, Baby, ArrowRight, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../useStore';
@@ -6,22 +6,21 @@ import { departments, getCategoriesForDepartment, ageNavigation } from '../data/
 import type { Department } from '../types';
 import { usePublicStoreSettings } from '../lib/storeSettings';
 import { formatINR } from '../data';
+import { useAccessibleDialog } from '../lib/useAccessibleDialog';
 
 export default function MobileNav() {
   const { freeShippingThreshold } = usePublicStoreSettings();
   const { isMobileNavOpen, closeMobileNav, openSearch } = useStore();
   const [openDept, setOpenDept] = useState<Department | null>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useAccessibleDialog(isMobileNavOpen, drawerRef, closeMobileNav, closeButtonRef);
 
   useEffect(() => {
-    if (isMobileNavOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
+    if (!isMobileNavOpen) {
       setOpenDept(null);
     }
-    return () => {
-      document.body.style.overflow = '';
-    };
   }, [isMobileNavOpen]);
 
   if (!isMobileNavOpen) return null;
@@ -53,7 +52,15 @@ export default function MobileNav() {
       />
 
       {/* Drawer */}
-      <div className="absolute left-0 top-0 bottom-0 w-[88%] max-w-sm bg-[#F6F2E9] animate-slide-in-right flex flex-col shadow-2xl border-r border-espresso/15">
+      <div
+        id="mobile-nav-drawer"
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Mobile navigation"
+        tabIndex={-1}
+        className="absolute left-0 top-0 bottom-0 w-[88%] max-w-sm bg-[#F6F2E9] animate-slide-in-right flex flex-col shadow-2xl border-r border-espresso/15 focus:outline-none"
+      >
         {/* Drawer Header */}
         <div className="flex items-center justify-between px-6 h-18 border-b border-espresso/10 bg-white">
           <Link to="/" onClick={closeMobileNav} className="flex flex-col group">
@@ -65,6 +72,8 @@ export default function MobileNav() {
             </span>
           </Link>
           <button
+            ref={closeButtonRef}
+            type="button"
             onClick={closeMobileNav}
             aria-label="Close menu"
             className="min-h-11 min-w-11 -mr-2 inline-flex items-center justify-center text-espresso hover:text-terracotta transition-colors"
@@ -106,6 +115,8 @@ export default function MobileNav() {
                     className="rounded-xl border border-espresso/10 bg-white overflow-hidden transition-all shadow-xs"
                   >
                     <button
+                      type="button"
+                      aria-expanded={isOpen}
                       onClick={() => toggleDept(dept.id)}
                       className="w-full flex items-center justify-between p-4 text-left text-sm font-medium text-espresso min-h-12"
                     >

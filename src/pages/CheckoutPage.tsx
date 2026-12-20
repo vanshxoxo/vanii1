@@ -630,10 +630,11 @@ export default function CheckoutPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
+                    <label htmlFor="checkout-recipient-name" className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
                       Recipient Full Name
                     </label>
                     <input
+                      id="checkout-recipient-name"
                       required
                       minLength={2}
                       autoComplete="name"
@@ -648,10 +649,11 @@ export default function CheckoutPage() {
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
+                    <label htmlFor="checkout-phone" className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
                       Phone Number (10 digits for courier SMS/OTP)
                     </label>
                     <input
+                      id="checkout-phone"
                       required
                       minLength={10}
                       autoComplete="tel"
@@ -666,10 +668,11 @@ export default function CheckoutPage() {
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
+                    <label htmlFor="checkout-address-line1" className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
                       Street Address & Building
                     </label>
                     <input
+                      id="checkout-address-line1"
                       required
                       minLength={5}
                       autoComplete="address-line1"
@@ -684,10 +687,11 @@ export default function CheckoutPage() {
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
+                    <label htmlFor="checkout-address-line2" className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
                       Apartment / Suite / Landmark (Optional)
                     </label>
                     <input
+                      id="checkout-address-line2"
                       autoComplete="address-line2"
                       value={address.address_line_2}
                       onChange={(event) => {
@@ -700,10 +704,11 @@ export default function CheckoutPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
+                    <label htmlFor="checkout-city" className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
                       City
                     </label>
                     <input
+                      id="checkout-city"
                       required
                       minLength={2}
                       autoComplete="address-level2"
@@ -718,10 +723,11 @@ export default function CheckoutPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
+                    <label htmlFor="checkout-state" className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
                       State
                     </label>
                     <input
+                      id="checkout-state"
                       required
                       minLength={2}
                       autoComplete="address-level1"

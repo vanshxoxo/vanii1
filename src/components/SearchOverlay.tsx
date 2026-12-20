@@ -6,6 +6,7 @@ import { useCatalog } from '../lib/catalog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { departments, resolveDepartment } from '../data/storeNavigation';
 import type { Department } from '../types';
+import { useAccessibleDialog } from '../lib/useAccessibleDialog';
 
 export default function SearchOverlay() {
   const { products } = useCatalog();
@@ -22,6 +23,9 @@ export default function SearchOverlay() {
     }
   });
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useAccessibleDialog(isSearchOpen, dialogRef, closeSearch, inputRef);
 
   const saveRecentSearch = (term: string) => {
     const trimmed = term.trim();
@@ -47,26 +51,11 @@ export default function SearchOverlay() {
   };
 
   useEffect(() => {
-    if (isSearchOpen) {
-      document.body.style.overflow = 'hidden';
-      setTimeout(() => inputRef.current?.focus(), 100);
-    } else {
-      document.body.style.overflow = '';
+    if (!isSearchOpen) {
       setQuery('');
       setSelectedDept('all');
     }
-    return () => {
-      document.body.style.overflow = '';
-    };
   }, [isSearchOpen]);
-
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeSearch();
-    };
-    if (isSearchOpen) window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [isSearchOpen, closeSearch]);
 
   const results = useMemo(() => {
     if (!query.trim() && selectedDept === 'all') return [];
@@ -103,15 +92,24 @@ export default function SearchOverlay() {
       />
 
       {/* Search Sheet */}
-      <div className="relative bg-[#F6F2E9] animate-slide-up max-h-[85vh] overflow-y-auto border-b border-espresso/15 shadow-2xl">
+      <div
+        id="search-overlay-dialog"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="search-overlay-title"
+        tabIndex={-1}
+        className="relative bg-[#F6F2E9] animate-slide-up max-h-[85vh] overflow-y-auto border-b border-espresso/15 shadow-2xl focus:outline-none"
+      >
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-8">
           {/* Top Bar */}
           <div className="flex items-center justify-between pb-4 border-b border-espresso/10">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.26em] text-terracotta flex items-center gap-1.5">
-              <Sparkles size={13} />
+            <h2 id="search-overlay-title" className="text-[11px] font-semibold uppercase tracking-[0.26em] text-terracotta flex items-center gap-1.5">
+              <Sparkles size={13} aria-hidden="true" />
               Search VJ Collection Flagship
-            </span>
+            </h2>
             <button
+              type="button"
               onClick={closeSearch}
               aria-label="Close search"
               className="p-2 -mr-2 text-espresso hover:text-terracotta transition-colors min-h-11 min-w-11 inline-flex items-center justify-center"
@@ -122,8 +120,12 @@ export default function SearchOverlay() {
 
           {/* Search Input */}
           <div className="relative mt-6">
-            <SearchIcon size={22} className="absolute left-0 top-1/2 -translate-y-1/2 text-espresso-light" />
+            <label htmlFor="site-search-input" className="sr-only">
+              Search VJ Collection products
+            </label>
+            <SearchIcon size={22} aria-hidden="true" className="absolute left-0 top-1/2 -translate-y-1/2 text-espresso-light" />
             <input
+              id="site-search-input"
               ref={inputRef}
               type="text"
               value={query}
@@ -210,7 +212,7 @@ export default function SearchOverlay() {
 
           {/* Results Section */}
           {query.trim() && (
-            <div className="mt-8 pt-6 border-t border-espresso/10">
+            <div className="mt-8 pt-6 border-t border-espresso/10" role="status" aria-live="polite">
               {results.length === 0 ? (
                 <div className="py-12 text-center">
                   <p className="font-serif text-xl text-espresso">No pieces matching &ldquo;{query}&rdquo;</p>
