@@ -1,0 +1,25 @@
+# VJ Collection
+
+> An Indian luxury retail house uniting four distinct departments: VJ Jewellery, VJ Suits & Fabrics, VJ Living, and Little Loom childrenswear.
+
+## Storefront & Departments
+- [Homepage](https://www.vjcollection.com/): Overview of all four departments and curated releases.
+- [All Collections](https://www.vjcollection.com/shop): Complete searchable catalogue with department, category, colour, size, and availability filters.
+- [VJ Jewellery](https://www.vjcollection.com/jewellery): Necklace sets, earrings, jhumkas, studs, and artisanal rings.
+- [VJ Suits & Fabrics](https://www.vjcollection.com/suits): Unstitched salwar suit sets in cotton, silk, organza, Banarasi, rayon, and wool.
+- [VJ Living](https://www.vjcollection.com/living): Cotton bedsheets, 60x90 chaddars, double bedsheets, and pillow covers.
+- [Little Loom](https://www.vjcollection.com/little-loom): Mindful everyday clothing and organic cotton essentials for newborns through kids.
+
+## Customer Policies & Support
+- [Shipping & Returns](https://www.vjcollection.com/shipping): Insured pan-India delivery and return/exchange policies.
+- [Size Guide](https://www.vjcollection.com/size-guide): Measurements and sizing guidance.
+- [FAQs](https://www.vjcollection.com/faqs): Common questions about ordering, shipping, and care.
+- [Contact Us](https://www.vjcollection.com/contact): Client concierge and support inquiries.
+- [Privacy Policy](https://www.vjcollection.com/privacy): How customer information is collected and protected.
+- [Terms & Conditions](https://www.vjcollection.com/terms): Terms of sale and website use.
+
+## Key Facts
+- Website: https://www.vjcollection.com
+- Currency: INR (₹)
+- Shipping Region: India (pan-India insured dispatch via Shiprocket)
+- Payments: Razorpay encrypted online checkout

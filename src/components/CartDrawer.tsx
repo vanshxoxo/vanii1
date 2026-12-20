@@ -2,33 +2,22 @@ import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, Truck, ShieldCheck, He
 import { Link } from 'react-router-dom';
 import { useStore } from '../useStore';
 import { formatINR } from '../data';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Button from './Button';
 import { usePublicStoreSettings } from '../lib/storeSettings';
+import { useAccessibleDialog } from '../lib/useAccessibleDialog';
 
 export default function CartDrawer() {
   const { freeShippingThreshold: FREE_SHIPPING_THRESHOLD } = usePublicStoreSettings();
   const { cart, isCartOpen, closeCart, updateCartQuantity, removeFromCart, cartTotal, toggleWishlist, isWishlisted } = useStore();
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useAccessibleDialog(isCartOpen, drawerRef, closeCart, closeButtonRef);
 
   useEffect(() => {
-    if (isCartOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
+    // Kept for backward compatibility with store consumers; body scroll lock is handled in useAccessibleDialog
   }, [isCartOpen]);
-
-  // Close on Escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeCart();
-    };
-    if (isCartOpen) window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isCartOpen, closeCart]);
 
   if (!isCartOpen) return null;
 
@@ -47,16 +36,26 @@ export default function CartDrawer() {
       />
 
       {/* Drawer Panel */}
-      <div className="relative w-full max-w-md bg-[#F6F2E9] animate-drawer-in flex flex-col shadow-2xl border-l border-espresso/15">
+      <div
+        id="cart-drawer-dialog"
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cart-drawer-title"
+        tabIndex={-1}
+        className="relative w-full max-w-md bg-[#F6F2E9] animate-drawer-in flex flex-col shadow-2xl border-l border-espresso/15 focus:outline-none"
+      >
         {/* Drawer Header */}
         <div className="flex items-center justify-between px-6 h-18 border-b border-espresso/10 bg-white">
           <div className="flex items-center gap-2.5">
-            <ShoppingBag size={18} className="text-espresso" />
-            <span className="font-serif text-lg font-medium text-espresso">
+            <ShoppingBag size={18} className="text-espresso" aria-hidden="true" />
+            <h2 id="cart-drawer-title" className="font-serif text-lg font-medium text-espresso">
               Shopping Bag ({totalItemCount})
-            </span>
+            </h2>
           </div>
           <button
+            ref={closeButtonRef}
+            type="button"
             onClick={closeCart}
             aria-label="Close cart"
             className="p-2 -mr-2 text-espresso hover:text-terracotta transition-colors min-h-11 min-w-11 inline-flex items-center justify-center"

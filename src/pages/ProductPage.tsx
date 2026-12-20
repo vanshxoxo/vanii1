@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   Heart,
@@ -33,6 +33,7 @@ import Breadcrumbs from '../components/ui';
 import ProductCard from '../components/ProductCard';
 import Reveal from '../components/Reveal';
 import { resolveDepartment } from '../data/storeNavigation';
+import { useAccessibleDialog } from '../lib/useAccessibleDialog';
 
 export default function ProductPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -58,6 +59,10 @@ export default function ProductPage() {
   const [etaResult, setEtaResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [recentSlugs, setRecentSlugs] = useState<string[]>([]);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const lightboxRef = useRef<HTMLDivElement>(null);
+  const lightboxCloseRef = useRef<HTMLButtonElement>(null);
+  const closeLightbox = useCallback(() => setLightboxOpen(false), []);
+  useAccessibleDialog(lightboxOpen, lightboxRef, closeLightbox, lightboxCloseRef);
   const { freeShippingThreshold } = usePublicStoreSettings();
 
   const canonicalPath = product ? `/product/${product.slug}` : '/shop';
@@ -1139,12 +1144,18 @@ export default function ProductPage() {
       {/* Full-Screen Image Lightbox */}
       {lightboxOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
-          onClick={() => setLightboxOpen(false)}
+          ref={lightboxRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full-screen product image viewer"
+          tabIndex={-1}
+          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 focus:outline-none"
+          onClick={closeLightbox}
         >
           <button
+            ref={lightboxCloseRef}
             type="button"
-            onClick={() => setLightboxOpen(false)}
+            onClick={closeLightbox}
             aria-label="Close image viewer"
             className="absolute top-4 right-4 h-10 w-10 rounded-full bg-white/15 text-white hover:bg-white/25 flex items-center justify-center transition"
           >

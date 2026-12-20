@@ -50,7 +50,7 @@ export default function Footer() {
             <h2 className="mt-2 font-serif text-3xl font-light text-ivory">
               {newsletter?.heading || 'Private Dispatches & Previews'}
             </h2>
-            <p className="mt-2 text-sm text-ivory/70 leading-relaxed">
+            <p className="mt-2 text-sm text-ivory/85 leading-relaxed">
               {newsletter?.body ||
                 'Receive private invitations for limited festive fabric releases, heirloom jewellery curations, and seasonal home textile arrivals.'}
             </p>
@@ -66,7 +66,7 @@ export default function Footer() {
                 autoComplete="email"
                 placeholder="Enter your email address"
                 aria-label="Email address"
-                className="min-w-0 flex-1 bg-transparent px-4 py-3 text-sm text-ivory placeholder:text-ivory/40 outline-none"
+                className="min-w-0 flex-1 bg-transparent px-4 py-3 text-sm text-ivory placeholder:text-ivory/65 outline-none"
               />
               <button
                 type="submit"
@@ -95,10 +95,10 @@ export default function Footer() {
                 VJ COLLECTION
               </span>
             </Link>
-            <p className="text-xs text-ivory/65 leading-relaxed max-w-sm">
+            <p className="text-xs text-ivory/85 leading-relaxed max-w-sm">
               An umbrella luxury retail house devoted to authentic Indian craftsmanship. Uniting heirloom jewellery, pure unstitched salwar fabrics, sanctuary home beddings with confirmed 60×90 chaddars, and mindful organic clothing by Little Loom.
             </p>
-            <div className="pt-2 flex items-center gap-4 text-xs text-ivory/50">
+            <div className="pt-2 flex items-center gap-4 text-xs text-ivory/80">
               <span className="flex items-center gap-1.5"><Truck size={14} className="text-brass" /> Pan-India Insured Dispatch</span>
               <span>&middot;</span>
               <span className="flex items-center gap-1.5"><ShieldCheck size={14} className="text-brass" /> 100% Genuine</span>
@@ -110,7 +110,7 @@ export default function Footer() {
             <h3 className="text-xs uppercase tracking-[0.22em] font-semibold text-brass">
               The Four Departments
             </h3>
-            <ul className="space-y-2.5 text-xs text-ivory/75">
+            <ul className="space-y-2.5 text-xs text-ivory/90">
               {departments.map((dept) => (
                 <li key={dept.id}>
                   <Link
@@ -118,7 +118,7 @@ export default function Footer() {
                     className="hover:text-white transition-colors flex items-center justify-between group py-0.5"
                   >
                     <span>{dept.brand}</span>
-                    <span className="text-[10px] text-ivory/40 uppercase tracking-widest group-hover:text-brass transition-colors">
+                    <span className="text-[10px] text-ivory/75 uppercase tracking-widest group-hover:text-brass-light transition-colors">
                       Explore
                     </span>
                   </Link>
@@ -141,7 +141,7 @@ export default function Footer() {
             <h3 className="text-xs uppercase tracking-[0.22em] font-semibold text-brass">
               Client Concierge
             </h3>
-            <ul className="space-y-2.5 text-xs text-ivory/75">
+            <ul className="space-y-2.5 text-xs text-ivory/90">
               <li>
                 <Link to="/shipping" className="hover:text-white transition-colors">
                   Insured Shipping & Delivery
@@ -169,7 +169,7 @@ export default function Footer() {
               </li>
               {supportEmail && (
                 <li>
-                  <a href={`mailto:${supportEmail}`} className="hover:text-white text-brass/90 transition-colors">
+                  <a href={`mailto:${supportEmail}`} className="hover:text-white text-brass-light transition-colors">
                     {supportEmail}
                   </a>
                 </li>
@@ -189,7 +189,7 @@ export default function Footer() {
             <h3 className="text-xs uppercase tracking-[0.22em] font-semibold text-brass">
               Integrity & Terms
             </h3>
-            <ul className="space-y-2.5 text-xs text-ivory/75">
+            <ul className="space-y-2.5 text-xs text-ivory/90">
               <li>
                 <Link to="/privacy" className="hover:text-white transition-colors">
                   Privacy Policy
@@ -210,7 +210,7 @@ export default function Footer() {
         </div>
 
         {/* Bottom Rights & Security Badges */}
-        <div className="mt-16 pt-8 border-t border-ivory/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-ivory/45">
+        <div className="mt-16 pt-8 border-t border-ivory/15 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-ivory/80">
           <p>&copy; {new Date().getFullYear()} VJ Collection & Little Loom. All rights reserved.</p>
           <div className="flex items-center gap-4 sm:gap-6 text-[11px]">
             <span>Pan-India Insured Dispatch</span>
