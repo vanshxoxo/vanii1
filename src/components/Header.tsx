@@ -163,18 +163,18 @@ export default function Header() {
             {/* Center: Grand VJ Collection Master Brand Identity with Easter Egg */}
             <div className="flex flex-col items-center text-center">
               <Link to="/" className="group flex flex-col items-center">
-                <span className="font-serif text-2xl sm:text-3xl lg:text-[30px] font-light tracking-[0.24em] text-espresso leading-none transition-colors group-hover:text-forest flex items-center gap-1.5">
+                <span className="font-serif text-lg sm:text-3xl lg:text-[30px] font-light tracking-[0.14em] sm:tracking-[0.24em] text-espresso leading-none transition-colors group-hover:text-forest flex items-center gap-1.5 whitespace-nowrap">
                   <span>VJ COLLECTION</span>
-                  <Sparkles size={14} className="text-brass opacity-0 group-hover:opacity-100 brand-sparkle -mt-0.5" />
+                  <Sparkles size={14} className="hidden sm:inline-block text-brass-dark opacity-0 group-hover:opacity-100 brand-sparkle -mt-0.5" aria-hidden="true" />
                 </span>
-                <span className="text-[9px] uppercase tracking-[0.32em] text-espresso-light font-medium mt-1.5 flex items-center gap-1.5 transition-colors">
-                  <span className="group-hover:text-brass transition-colors">Jewellery</span>
-                  <span className="text-brass/60">·</span>
+                <span className="hidden min-[400px]:flex text-[8px] sm:text-[9px] uppercase tracking-[0.14em] sm:tracking-[0.32em] text-espresso-light font-medium mt-1.5 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 transition-colors">
+                  <span className="group-hover:text-brass-dark transition-colors">Jewellery</span>
+                  <span className="text-espresso-light" aria-hidden="true">·</span>
                   <span className="group-hover:text-terracotta transition-colors">Suits & Fabrics</span>
-                  <span className="text-brass/60">·</span>
+                  <span className="text-espresso-light" aria-hidden="true">·</span>
                   <span className="group-hover:text-forest transition-colors">Living</span>
-                  <span className="text-brass/60">·</span>
-                  <span className="group-hover:text-[#6B735B] transition-colors">Little Loom</span>
+                  <span className="text-espresso-light" aria-hidden="true">·</span>
+                  <span className="group-hover:text-forest transition-colors">Little Loom</span>
                 </span>
               </Link>
             </div>

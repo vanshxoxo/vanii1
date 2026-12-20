@@ -253,7 +253,7 @@ export default function HomePage() {
                       </span>
                     </div>
 
-                    <h3 className="mt-6 font-serif text-3xl sm:text-4xl font-light text-espresso group-hover:text-brass transition-colors">
+                    <h3 className="mt-6 font-serif text-3xl sm:text-4xl font-light text-espresso group-hover:text-brass-dark transition-colors">
                       VJ Jewellery
                     </h3>
                     <p className="mt-1 text-xs font-semibold uppercase tracking-[0.18em] text-brass">
@@ -900,7 +900,7 @@ export default function HomePage() {
                 <Truck size={20} />
               </span>
               <div>
-                <h4 className="font-serif text-base font-medium text-espresso">Insured Pan-India Delivery</h4>
+                <h3 className="font-serif text-base font-medium text-espresso">Insured Pan-India Delivery</h3>
                 <p className="mt-1 text-xs text-espresso-soft leading-relaxed">
                   Complimentary tracked and insured dispatch on all orders above {formatINR(freeShippingThreshold)} across India.
                 </p>
@@ -912,7 +912,7 @@ export default function HomePage() {
                 <ShieldCheck size={20} />
               </span>
               <div>
-                <h4 className="font-serif text-base font-medium text-espresso">100% Genuine Quality</h4>
+                <h3 className="font-serif text-base font-medium text-espresso">100% Genuine Quality</h3>
                 <p className="mt-1 text-xs text-espresso-soft leading-relaxed">
                   Every fabric length, jewellery finish, and bedsheet weave is quality-inspected before dispatch.
                 </p>
@@ -924,7 +924,7 @@ export default function HomePage() {
                 <Sparkles size={20} />
               </span>
               <div>
-                <h4 className="font-serif text-base font-medium text-espresso">Artisanal Craftsmanship</h4>
+                <h3 className="font-serif text-base font-medium text-espresso">Artisanal Craftsmanship</h3>
                 <p className="mt-1 text-xs text-espresso-soft leading-relaxed">
                   Direct partnership with skilled Indian weavers, kundan artisans, and textile craftspeople.
                 </p>
@@ -936,7 +936,7 @@ export default function HomePage() {
                 <RotateCcw size={20} />
               </span>
               <div>
-                <h4 className="font-serif text-base font-medium text-espresso">Dedicated Concierge</h4>
+                <h3 className="font-serif text-base font-medium text-espresso">Dedicated Concierge</h3>
                 <p className="mt-1 text-xs text-espresso-soft leading-relaxed">
                   Direct WhatsApp concierge support for sizing questions, fabric lengths, and bridal orders.
                 </p>
@@ -952,9 +952,9 @@ export default function HomePage() {
           <span className="text-xs font-semibold uppercase tracking-[0.28em] text-terracotta">
             The VJ Collection Journal
           </span>
-          <h3 className="mt-2 font-serif text-2xl sm:text-3xl font-light text-espresso">
+          <h2 className="mt-2 font-serif text-2xl sm:text-3xl font-light text-espresso">
             Be the First to Experience New Releases
-          </h3>
+          </h2>
           <p className="mt-2 text-xs sm:text-sm text-espresso-soft leading-relaxed max-w-lg mx-auto">
             Receive private preview invitations for limited festive fabric weaves, heirloom jewellery editions, and seasonal bedding launches.
           </p>
